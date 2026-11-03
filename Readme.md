@@ -102,21 +102,38 @@ However, this turns out to be less performant than just using the accumulated `g
 
 The delta doubles as the fixpoint test: nothing changed means nothing left to do. We record during unification which facts are newly derived, and, since they are canonical BDDs, comparing two guards is just pointer comparison to see if they changed _logically_.
 
-### Predicate indexing
+### Predicate and Value indexing
 
 Facts are indexed by predicate name before each round of matching, so that a clause like `Edge(x, y)` only scans facts actually named `Edge`, rather than every fact in the factset. This reduces wasted fact-matching attempts that are obviously incorrect since they are different predicate names.
 
-### Value-indexing
-
 Building on predicate indexing, facts are further indexed per predicate by the value at each argument position. When matching a clause, if any of its arguments is already known — either a literal constant, or a variable already bound by an earlier clause in the same rule body — that known value is used to look up only the facts that could possibly match at that position, instead of scanning every fact of the predicate.
+
+The index for facts is built iteratively on each round of evaluation, and new facts are added to the index from the previous round instead of re-building from scratch after each round. The index only 
 
 ### Transient mutable hashes in sym-set iteration
 
 Applying a rule derives the same fact many different ways — on a densely connected graph, many paths converge on the same `Path(x, y)` conclusion. Inserting each derivation into a sym-set one at a time is expensive: every insertion copies part of the underlying immutable hash and re-runs the guard merging machinery. `for/sym-set` and `for*/sym-set` instead accumulate into a _transient_ mutable hash, merging duplicate derivations in place, and convert to a real sym-set once at the end — so the expensive guarded insertion is paid once per distinct element rather than once per derivation. This is safe because the mutable hash never escapes the macro that creates it, so callers still see purely functional behaviour.
 
+## Goal-directed optimizations
+
+Standard datalog derives every possible fact using the complete initial fact and rule sets that are declared in the program. This is potentially wasteful, since we really only care about the facts that are being queried. So, the following optimizations try to reduce the amount of work needed to answer only the queries that are asked for instead of deriving the entire relation. 
+
+
+### Relevance pruning 
+
+To prune out all initial facts and rules that cannot contribute to any of the requested queries, we obtaining a set of only the relevant predicate names using the queries and rules that obtain facts with that predicate name. For example, if a query asks about the predicate `Path`, we find the set of all predicates that are involved in `Path` producing rules, recursively. 
+
+Then, we prune out all initial facts with predicate names that are not in our set of relevant predicates. We also prune out all facts that do not produce any of the the involved predicates in the set. This way, we only derive facts with the relevant predicates that could contribute to the queried predicates.
+
+### Magic sets
+
+Relevance pruning removes irrelevant predicates, but even within the set of relevant predicates, we may not need to derive all facts with every argument to correctly answer the queries. 
+
+Let's say we have a query `? Path ("a", "c")`. We only want derivations for either `Path ("a", "c")` or any intermediary facts that could possibly contribute to them. We accomplish this by statically rewriting the program with added facts and different rules. The transformation is explained in detail in `magic-sets-readme.md`, with a full example tranformation. I found other datalog resources that explain the magic set tranformation to be very difficult to understand, and I hope I made it relatively simple in that file 
+
 ## Examples and #lang probalog
 
-Probalog be run by using the hashlang declaration at the top of rkt files:
+Probalog can be run by using the hashlang declaration at the top of rkt files:
 
 ```
 #lang probalog

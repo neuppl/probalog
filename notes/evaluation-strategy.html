@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How probalog evaluates recursion now</title>
+<style>
+  :root {
+    --bg: #fcfcfb; --ink: #1d1d1b; --muted: #6b6b66; --line: #e3e3df;
+    --card: #ffffff; --code: #f3f3f0; --accent: #2a78d6; --new: #1baf7a; --old: #eb6834;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #161615; --ink: #ececea; --muted: #a0a09a; --line: #33332f;
+      --card: #1e1e1c; --code: #262624; --accent: #3987e5; --new: #199e70; --old: #d95926;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font: 17px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  }
+  main { max-width: 680px; margin: 0 auto; padding: 48px 20px 96px; }
+  h1 { font-size: 28px; margin: 0 0 8px; }
+  .lede { color: var(--muted); margin: 0 0 40px; }
+  h2 { font-size: 13px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin: 56px 0 12px; }
+  .step {
+    background: var(--card); border: 1px solid var(--line); border-radius: 10px;
+    padding: 20px 22px; margin: 16px 0;
+  }
+  .step h3 { margin: 0 0 8px; font-size: 18px; }
+  .step h3 span { color: var(--accent); margin-right: 8px; }
+  .step p { margin: 8px 0; }
+  pre, code { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 14px; }
+  pre { background: var(--code); border-radius: 8px; padding: 12px 14px; overflow-x: auto; margin: 12px 0; }
+  code { background: var(--code); border-radius: 4px; padding: 1px 5px; }
+  pre code { background: none; padding: 0; }
+  .note { color: var(--muted); font-size: 15px; }
+  .key { border-left: 3px solid var(--accent); padding-left: 12px; }
+  svg { display: block; margin: 12px auto; max-width: 100%; }
+  svg text { fill: var(--ink); font: 14px ui-monospace, Menlo, monospace; }
+  svg .lbl { fill: var(--muted); font-size: 13px; }
+  svg .node { fill: var(--card); stroke: var(--ink); stroke-width: 1.5; }
+  svg .goal { stroke: var(--accent); stroke-width: 2.5; }
+  svg .edge { stroke: var(--muted); stroke-width: 1.5; fill: none; }
+  svg .gone { opacity: .25; }
+  .cmp { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .cmp div { border-radius: 8px; padding: 12px 14px; background: var(--code); }
+  .cmp b.old { color: var(--old); } .cmp b.new { color: var(--new); }
+  nav a { color: var(--accent); }
+</style>
+</head>
+<body>
+<main>
+
+<h1>How probalog evaluates recursion now</h1>
+<p class="lede">Two ideas: <b>ground first</b>, then <b>solve cycles like equations</b>. One small example, one step at a time.</p>
+
+<nav>Part 1: <a href="#before">the old way</a> · Part 2: <a href="#ground">ground first</a> · Part 3: <a href="#solve">solve the cycle</a> · Part 4: <a href="#when">when it applies</a></nav>
+
+<h2>The example</h2>
+
+<div class="step">
+  <p>Four edges, each present with probability 0.5.</p>
+<pre><code>Edge("a", "b") :: 0.5.   <span class="note">; x1</span>
+Edge("b", "c") :: 0.5.   <span class="note">; x2</span>
+Edge("c", "a") :: 0.5.   <span class="note">; x3</span>
+Edge("a", "c") :: 0.5.   <span class="note">; x4</span>
+
+Path(x, y) :- Edge(x, y).
+Path(x, z) :- Edge(x, y), Path(y, z).
+
+? Path("a", "c").</code></pre>
+  <p>We call each edge's yes/no variable <code>x1</code> to <code>x4</code>.</p>
+  <p class="key">The answer is a formula over these variables, called a <b>guard</b>. Here it is <code>x4 ∨ (x1 ∧ x2)</code>: "direct, or through b". That's probability 0.625.</p>
+</div>
+
+<h2 id="before">Part 1 · The old way</h2>
+
+<div class="step">
+  <h3><span>1</span>Rounds</h3>
+  <p>The old engine works in rounds. Each round, it applies every rule and updates each fact's guard.</p>
+  <p>It stops when a round changes no guard.</p>
+</div>
+
+<div class="step">
+  <h3><span>2</span>The problem with cycles</h3>
+  <p>When a fact's guard changes, every fact that uses it is rebuilt in the next round. Here is that on our example (Pa = Path(a,c), Pb = Path(b,c), Pc = Path(c,c)):</p>
+<pre><code>round 1   Pa = x4                 Pb = x2
+round 2   Pa = x4 ∨ x1x2          Pc = x3x4
+round 3   Pc = x3(x4 ∨ x1x2)      Pa, Pb rebuilt: no change
+round 4   Pa, Pb rebuilt: no change  → stop</code></pre>
+  <p>In a cycle, a change goes around the loop and comes back to where it started. That forces more rebuilds, even after the answer is already right (rounds 3 and 4).</p>
+  <p>A longer cycle means more laps of rebuilding. Rebuilding a guard is the expensive part.</p>
+</div>
+
+<h2 id="ground">Part 2 · Ground first</h2>
+
+<div class="step">
+  <h3><span>3</span>Ignore probabilities for a moment</h3>
+  <p>First, pretend every edge is present. Run the rules with no guards at all.</p>
+  <p>This is plain Datalog, so it's cheap. It finds every fact that <i>could</i> hold.</p>
+</div>
+
+<div class="step">
+  <h3><span>4</span>Record how each fact was derived</h3>
+  <p>For each fact, it keeps a list of <b>derivations</b>. A derivation is the facts a rule used to derive it.</p>
+<pre><code>Path(a,c)  ←  Edge(a,c)
+Path(a,c)  ←  Edge(a,b), Path(b,c)
+Path(a,c)  ←  Edge(a,c), Path(c,c)
+Path(b,c)  ←  Edge(b,c)
+Path(b,c)  ←  Edge(b,c), Path(c,c)
+Path(c,c)  ←  Edge(c,a), Path(a,c)</code></pre>
+  <p class="note">Magic sets already limited this to facts the query can use. That's why there's no <code>Path(b,a)</code>.</p>
+</div>
+
+<div class="step">
+  <h3><span>5</span>Keep only what the query reaches</h3>
+  <p>Start at <code>Path(a,c)</code> and follow the derivations backwards. Anything not reached is dropped.</p>
+  <p>Only the edges that are left get a variable.</p>
+</div>
+
+<div class="step">
+  <h3><span>6</span>Split into cycles</h3>
+  <p>Draw an arrow from each fact to the facts that use it. Then group the facts that form cycles. (These groups are strongly connected components.)</p>
+  <svg width="360" height="170" viewBox="0 -4 360 174" aria-label="Path(a,c), Path(b,c), Path(c,c) form one cycle">
+    <defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="currentColor" style="color:var(--muted)"/></marker></defs>
+    <path class="edge" d="M150,122 L80,58" marker-end="url(#ar)"/>
+    <path class="edge" d="M280,58 L210,122" marker-end="url(#ar)"/>
+    <path class="edge" d="M248,46 L114,46" marker-end="url(#ar)"/>
+    <path class="edge" d="M90,24 Q180,-8 270,24" marker-end="url(#ar)"/>
+    <ellipse class="node goal" cx="60" cy="40" rx="52" ry="20"/><text x="60" y="45" text-anchor="middle">Pa</text>
+    <ellipse class="node" cx="300" cy="40" rx="52" ry="20"/><text x="300" y="45" text-anchor="middle">Pc</text>
+    <ellipse class="node" cx="180" cy="140" rx="52" ry="20"/><text x="180" y="145" text-anchor="middle">Pb</text>
+    <text class="lbl" x="95" y="100">x1</text>
+    <text class="lbl" x="252" y="100">x2</text>
+    <text class="lbl" x="173" y="20">x3</text>
+    <text class="lbl" x="173" y="64">x4</text>
+  </svg>
+  <p class="note">Short names: <code>Pa</code> = Path(a,c), <code>Pb</code> = Path(b,c), <code>Pc</code> = Path(c,c). Each arrow is labelled with the condition it needs.</p>
+  <p>Facts that aren't in any cycle are easy: OR together their derivations, once.</p>
+  <p>Cycles are handled in Part 3.</p>
+</div>
+
+<h2 id="solve">Part 3 · Solve the cycle</h2>
+
+<div class="step">
+  <h3><span>7</span>Write the cycle as equations</h3>
+  <p>Each derivation becomes one term of the fact's equation:</p>
+<pre><code>Pa = x4  ∨  (Pb ∧ x1)  ∨  (Pc ∧ x4)
+Pb = x2  ∨  (Pc ∧ x2)
+Pc =         (Pa ∧ x3)</code></pre>
+  <p>It's like a system of linear equations, with <code>∨</code> for + and <code>∧</code> for ×.</p>
+</div>
+
+<div class="step">
+  <h3><span>8</span>Eliminate one fact</h3>
+  <p>Pick <code>Pb</code>. Substitute its equation wherever it's used:</p>
+<pre><code>Pa = x4  ∨  (x1 ∧ x2)  ∨  (Pc ∧ (x4 ∨ x1∧x2))
+Pc =                       (Pa ∧ x3)</code></pre>
+  <p>Now <code>Pb</code> is gone. That is Gaussian elimination.</p>
+</div>
+
+<div class="step">
+  <h3><span>9</span>Eliminate the next one</h3>
+  <p>Substitute <code>Pc</code>:</p>
+<pre><code>Pa = x4 ∨ (x1 ∧ x2)  ∨  (Pa ∧ x3 ∧ (x4 ∨ x1∧x2))</code></pre>
+  <p>The last term mentions <code>Pa</code> itself. It says "Pa holds if Pa holds". That adds nothing, so we drop it.</p>
+<pre><code>Pa = x4 ∨ (x1 ∧ x2)        <span class="note">; done: 0.625</span></code></pre>
+</div>
+
+<div class="step">
+  <h3><span>10</span>Why this is faster</h3>
+  <div class="cmp">
+    <div><b class="old">Rounds</b><br>Repeat until nothing changes. The number of repeats grows with the cycle's length.</div>
+    <div><b class="new">Elimination</b><br>One pass. Each fact is eliminated once.</div>
+  </div>
+</div>
+
+<div class="step">
+  <h3><span>11</span>Order matters (a little)</h3>
+  <p>We picked <code>Pb</code> first on purpose. It has one arrow in and one out, so eliminating it creates only 1 × 1 = 1 new arrow.</p>
+  <p>The rule is to always eliminate the fact that creates the fewest new arrows. Facts the query needs go last.</p>
+</div>
+
+<div class="step">
+  <h3><span>12</span>Only solve what's asked</h3>
+  <p>We never computed <code>Pb</code> or <code>Pc</code>'s own answer. Nobody asked for them, so they're skipped.</p>
+</div>
+
+<h2 id="when">Part 4 · When it applies</h2>
+
+<div class="step">
+  <h3><span>13</span>Linear recursion only</h3>
+  <p>The equations need at most one cycle fact per term. That means each rule may use its own recursive predicate <b>at most once</b>.</p>
+<pre><code>Path(x, z) :- Edge(x, y), Path(y, z).    <span class="note">; ✓ linear</span>
+Path(x, z) :- Path(x, y), Path(y, z).    <span class="note">; ✗ two Paths</span></code></pre>
+  <p>If any rule isn't linear, probalog uses the old rounds instead. The answers are the same either way.</p>
+</div>
+
+<div class="step">
+  <h3><span>14</span>The whole pipeline</h3>
+<pre><code>magic sets
+   ↓
+every rule linear?  ── no ──→  rounds (old)
+   ↓ yes
+ground without guards
+   ↓
+keep what the query reaches
+   ↓
+split into cycles
+   ↓
+no cycle: OR the derivations
+cycle:    eliminate</code></pre>
+  <p class="note">Code: <code>run-ground-first</code> and <code>solve-eliminate</code> in core.rkt.</p>
+</div>
+
+</main>
+</body>
+</html>

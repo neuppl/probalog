@@ -1,5 +1,5 @@
 #lang racket/base
-(require (for-syntax racket/base syntax/parse racket/path)
+(require (for-syntax racket/base racket/path)
          probalog/core)
 
 (provide (except-out (all-from-out racket/base) #%module-begin)
@@ -24,76 +24,89 @@
 ;; its variables, and one for the file's predicate names. They are
 ;; emitted alongside the statements but never run.
 (define-syntax (probalog-module-begin stx)
-  (syntax-parse stx
-    [(_ form ...)
-     ;; The database is bound with the module body's own lexical
-     ;; context rather than this macro's, so that `probalog-result`
-     ;; typed in the interactions area — or reached by a REPL
-     ;; statement, which the parser produces with no context of its
-     ;; own — refers to it. A macro-introduced binding would be
-     ;; invisible to both.
-     (define result-id (datum->syntax stx 'probalog-result))
-     ;; First pass: collect facts and rules.
-     (define-values (fact-forms rule-forms scaffolds)
-       (for/fold ([facts '()] [rules '()] [scaffolds '()])
-                 ([f (syntax->list #'(form ...))])
-         (syntax-parse f
-           #:datum-literals (#%probalog-fact-entry #%probalog-rule-entry
-                             #%probalog-scaffold)
-           [(#%probalog-fact-entry fact-expr prob-expr)
-            (values (cons #'(cons fact-expr prob-expr) facts) rules scaffolds)]
-           [(#%probalog-rule-entry rule-expr scaffold-expr)
-            (values facts (cons #'rule-expr rules) (cons #'scaffold-expr scaffolds))]
-           [(#%probalog-rule-entry rule-expr)
-            (values facts (cons #'rule-expr rules) scaffolds)]
-           [(#%probalog-scaffold scaffold-expr)
-            (values facts rules (cons #'scaffold-expr scaffolds))]
-           [_ (values facts rules scaffolds)])))
-     ;; Second pass: build the ordered sequence of query/observe
-     ;; statements, preserving source order.
-     (define ordered-stmts
-       (for/list ([f (syntax->list #'(form ...))])
-         (with-syntax ([probalog-result result-id]
-                       ;; So a failure at run time — an impossible
-                       ;; observation, say — names the statement that
-                       ;; caused it, the way a parse error does.
-                       [where (where-string f)])
-           (syntax-parse f
-             #:datum-literals (#%probalog-query-entry #%probalog-observe-entry)
-             [(#%probalog-query-entry query-expr)
-              (syntax/loc f
-                (printf "~a: ~a\n" query-expr
-                        (query-result->string
-                         (query-fact probalog-result query-expr #:where where))))]
-             [(#%probalog-observe-entry fact-expr negated?)
-              (if (syntax-e #'negated?)
-                  (syntax/loc f (observe-not-fact probalog-result fact-expr #:where where))
-                  (syntax/loc f (observe-fact probalog-result fact-expr #:where where)))]
-             [_ #'(void)]))))
-     ;; The atoms the statements ask about. A module with none is only
-     ;; queried from the REPL, so everything is derived.
-     (define goal-forms
-       (for*/list ([f (syntax->list #'(form ...))]
-                   [g (in-value
-                       (syntax-parse f
-                         #:datum-literals (#%probalog-query-entry #%probalog-observe-entry)
-                         [(#%probalog-query-entry e) #'e]
-                         [(#%probalog-observe-entry e _) #'e]
-                         [_ #f]))]
-                   #:when g)
-         g))
-     (with-syntax ([goals (if (null? goal-forms) #'#f #`(list #,@goal-forms))]
-                   [(fact-e ...)  (reverse fact-forms)]
-                    [(rule-e ...)  (reverse rule-forms)]
-                    [(scaffold-e ...) (reverse scaffolds)]
-                    [(stmt-e ...)  ordered-stmts]
-                    [probalog-result result-id])
-       #'(#%plain-module-begin
-          scaffold-e ...
-          (define probalog-result
-            (run-datalog (list fact-e ...) (list rule-e ...) #:goals goals))
-          (provide probalog-result)
-          stmt-e ...))]))
+  (syntax-case stx ()
+    [(_ . _)
+     (let ()
+      ;; The database is bound with the module body's own lexical
+      ;; context rather than this macro's, so that `probalog-result`
+      ;; typed in the interactions area — or reached by a REPL
+      ;; statement, which the parser produces with no context of its
+      ;; own — refers to it. A macro-introduced binding would be
+      ;; invisible to both.
+      (define result-id (datum->syntax stx 'probalog-result))
+      ;; First pass: collect facts and rules.
+      (define forms (cdr (syntax->list stx)))
+      ;; Forms are told apart by their head alone: matching each fact against
+      ;; patterns is most of the expansion of a large file.
+      (define stmt-forms
+        (filter (lambda (f) (memq (head-of f) '(#%probalog-query-entry #%probalog-observe-entry)))
+                forms))
+      (define-values (fact-forms rule-forms scaffolds)
+        (for/fold ([facts '()] [rules '()] [scaffolds '()])
+                  ([f (in-list forms)])
+          (case (head-of f)
+            [(#%probalog-fact-entry) (values (cons (fact-row f) facts) rules scaffolds)]
+            [(#%probalog-rule-entry)
+             (syntax-case f ()
+               [(_ rule-expr scaffold-expr)
+                (values facts (cons #'rule-expr rules) (cons #'scaffold-expr scaffolds))]
+               [(_ rule-expr) (values facts (cons #'rule-expr rules) scaffolds)])]
+            [(#%probalog-scaffold)
+             (syntax-case f ()
+               [(_ scaffold-expr) (values facts rules (cons #'scaffold-expr scaffolds))])]
+            [else (values facts rules scaffolds)])))
+      ;; Second pass: build the ordered sequence of query/observe
+      ;; statements, preserving source order.
+      (define ordered-stmts
+        (for/list ([f (in-list stmt-forms)])
+          (with-syntax ([probalog-result result-id]
+                        ;; So a failure at run time — an impossible
+                        ;; observation, say — names the statement that
+                        ;; caused it, the way a parse error does.
+                        [where (where-string f)])
+            (syntax-case f ()
+              [(_ query-expr)
+               (syntax/loc f
+                 (printf "~a: ~a\n" query-expr
+                         (query-result->string
+                          (query-fact probalog-result query-expr #:where where))))]
+              [(_ fact-expr negated?)
+               (if (syntax-e #'negated?)
+                   (syntax/loc f (observe-not-fact probalog-result fact-expr #:where where))
+                   (syntax/loc f (observe-fact probalog-result fact-expr #:where where)))]))))
+      ;; The atoms the statements ask about. A module with none is only
+      ;; queried from the REPL, so everything is derived.
+      (define goal-forms
+        (for/list ([f (in-list stmt-forms)])
+          (syntax-case f () [(_ e . _) #'e])))
+      (with-syntax ([goals (if (null? goal-forms) #'#f #`(list #,@goal-forms))]
+                    [fact-rows (list->vector (reverse fact-forms))]
+                     [(rule-e ...)  (reverse rule-forms)]
+                     [(scaffold-e ...) (reverse scaffolds)]
+                     [(stmt-e ...)  ordered-stmts]
+                     [probalog-result result-id])
+        #'(#%plain-module-begin
+           scaffold-e ...
+           (define probalog-result
+             (run-datalog (rows->facts 'fact-rows) (list rule-e ...) #:goals goals))
+           (provide probalog-result)
+           stmt-e ...)))]))
+
+;; Facts are ground, so each is embedded as a datum, (name prob arg ...),
+;; rather than as code: one quoted vector costs the expander and compiler
+;; next to nothing, where a call per fact costs seconds at 30K facts.
+(define-for-syntax (fact-row entry)
+  (define d (syntax->datum entry))
+  (define-values (fact-d prob) (values (cadr d) (caddr d)))
+  (list* (cadr (cadr fact-d)) prob (cdr (caddr fact-d))))
+
+(define-for-syntax (head-of f)
+  (define l (syntax-e f))
+  (and (pair? l) (identifier? (car l)) (syntax-e (car l))))
+
+(define (rows->facts rows)
+  (for/list ([r (in-vector rows)])
+    (cons (fact (car r) (cddr r)) (cadr r))))
 
 ;; "file.rkt:5:0" for a statement, or #f if it has no location (as
 ;; when it came from the interactions prompt).
@@ -121,14 +134,14 @@
 ;; pmf structure. The fact isn't echoed back, since the user just
 ;; typed it.
 (define-syntax (#%probalog-query-entry stx)
-  (syntax-parse stx
+  (syntax-case stx ()
     [(_ query-expr)
      (with-syntax ([result (datum->syntax stx 'probalog-result)])
        (syntax/loc stx
          (displayln (query-result->string (query-fact result query-expr)))))]))
 
 (define-syntax (#%probalog-observe-entry stx)
-  (syntax-parse stx
+  (syntax-case stx ()
     [(_ fact-expr negated?)
      (with-syntax ([result (datum->syntax stx 'probalog-result)])
        (if (syntax-e #'negated?)

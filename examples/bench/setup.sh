@@ -166,6 +166,34 @@ if [ ! -x "$PS_BIN" ]; then
   quiet cmake --build "$PS_SRC/build" -j"$jobs"
 fi
 
+# --- tddlog ------------------------------------------------------------------
+
+# Built from a pinned revision with a Rust toolchain inside the root when
+# the machine has none; its tree-decomposition solver needs a C++
+# compiler, which on Linux is the environment's.
+TDD_REV=79b36987f54afd6552db1f589fb325e477b1ab2c
+TDD="$ROOT/tddlog"
+TDD_BIN="$TDD/bin/tddlog"
+if [ "$(cat "$TDD/.rev" 2>/dev/null)" != "$TDD_REV" ]; then
+  CARGO="$(command -v cargo || true)"
+  if [ -z "$CARGO" ]; then
+    export RUSTUP_HOME="$ROOT/rust/rustup" CARGO_HOME="$ROOT/rust/cargo"
+    if [ ! -x "$CARGO_HOME/bin/cargo" ]; then
+      say "installing a Rust toolchain"
+      curl -fsSL https://sh.rustup.rs | quiet sh -s -- -y --no-modify-path --profile minimal
+    fi
+    CARGO="$CARGO_HOME/bin/cargo"
+  fi
+  say "building tddlog (a few minutes)"
+  rm -rf "$TDD"
+  quiet "$CARGO" install --locked --git https://github.com/Tractables/tddlog --rev "$TDD_REV" \
+                 tddlog --root "$TDD"
+  echo "$TDD_REV" > "$TDD/.rev"
+fi
+
+# tddlog's benchmark programs that are positive Datalog (tddlog_suites.py)
+PROBALOG_BENCH_HOME="$ROOT" python3 "$(dirname "$0")/tddlog_suites.py" fetch
+
 # --- environment -------------------------------------------------------------
 
 # BENCH_* are prepended to the search paths of the systems that need the
@@ -182,6 +210,7 @@ export CPLINT_PACKS="$PACKS"
 export SOUFFLE="$SOUFFLE_BIN"
 export PSOUFFLE="$PS_BIN"
 export CUDD_LIB_DIR="$CUDD/lib"
+export TDDLOG="$TDD_BIN"
 export BENCH_PATH="$bench_path"
 export BENCH_LIB="$bench_lib"
 export BENCH_INCLUDE="$bench_include"

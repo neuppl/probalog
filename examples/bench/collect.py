@@ -118,7 +118,9 @@ def reference():
 
 def examples_end_to_end():
     out = []
-    for f in example_files():
+    files = example_files()
+    for i, f in enumerate(files, 1):
+        log(f"[{i}/{len(files)}] example: {os.path.relpath(f, ROOT)}")
         t, _, err = run(["racket", f], timeout=60)
         out.append(dict(program=os.path.relpath(f, ROOT), wall_s=t,
                         status="ok" if t and not err else (err.strip()[:500] or "timeout")))
@@ -132,9 +134,10 @@ def programs():
         groups = [("example", example_files()),
                   ("benchmark", sorted(os.path.join(dir, f) for f in os.listdir(dir)))]
         out = []
+        total = sum(len(files) for _, files in groups)
         for kind, files in groups:
             for f in files:
-                log(f"program: {os.path.basename(f)}")
+                log(f"[{len(out) + 1}/{total}] program: {os.path.basename(f)}")
                 rec = engine_helper("engine", f)[0]
                 rec["kind"] = kind
                 if kind == "example":
@@ -173,12 +176,16 @@ def measure(system, model, case_dir):
 
 def matrix(available, quick):
     rows = []
-    for suite, spec in suites.SUITES.items():
+    ladders = {suite: spec["ladder"][:2] if quick else spec["ladder"]
+               for suite, spec in suites.SUITES.items()}
+    total, done = sum(map(len, ladders.values())), 0
+    for s, (suite, spec) in enumerate(suites.SUITES.items(), 1):
         stopped = {}
-        ladder = spec["ladder"][:2] if quick else spec["ladder"]
-        for size in ladder:
+        for i, size in enumerate(ladders[suite], 1):
+            done += 1
             model = spec["gen"](*size)
-            log(f"{suite} {list(size)}: {len(model.facts)} facts")
+            log(f"[{done}/{total}] {suite} {i}/{len(ladders[suite])} (suite {s}/{len(ladders)}) "
+                f"{list(size)}: {len(model.facts)} facts")
             with tempfile.TemporaryDirectory() as case_dir:
                 for system in available:
                     row = dict(suite=suite, size=list(size), system=system.name,
@@ -202,7 +209,7 @@ def main():
     args = ap.parse_args()
 
     log("compiling")
-    subprocess.run(["raco", "make", "lang/expander.rkt", "reference.rkt",
+    subprocess.run(["raco", "make", "lang/expander.rkt", "test/reference.rkt",
                     os.path.join(HERE, "collect-engine.rkt"), *example_files()],
                    cwd=ROOT, check=True, capture_output=True)
     all_systems = systems.all_systems()

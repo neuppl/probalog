@@ -6,19 +6,9 @@ Variables in rules are `Var`; anything else is a constant. Predicate
 names are written as probalog spells them; each emitter adapts them.
 """
 
-from dataclasses import dataclass
+import random
 
-
-class Var(str):
-    pass
-
-
-@dataclass
-class Model:
-    facts: list
-    rules: list
-    query: tuple
-    types: dict
+from model import Model, Var  # noqa: F401
 
 
 def atom(pred, *args):
@@ -125,6 +115,97 @@ def pointsto(n, prob=0.99):
                   "VarPointsTo": ["symbol"] * 2, "FieldPointsTo": ["symbol"] * 3})
 
 
+def taint(n, seed=1):
+    """PSouffle's taint analysis at scale: a flow graph shaped like a
+    program, with branches, joins and loops, sanitizers and sinks."""
+    rnd = random.Random(seed)
+    node = lambda i: f"n{i}"
+    facts = [("Source", [node(i)], round(rnd.uniform(0.2, 0.6), 3)) for i in range(0, n, 40)]
+    for i in range(n - 1):
+        facts.append(("Flow", [node(i), node(i + 1)], round(rnd.uniform(0.7, 0.99), 3)))
+        if rnd.random() < 0.3:
+            facts.append(("Flow", [node(i), node(min(n - 1, i + rnd.randint(2, 6)))],
+                          round(rnd.uniform(0.3, 0.9), 3)))
+        if i > 10 and rnd.random() < 0.05:
+            facts.append(("Flow", [node(i), node(i - rnd.randint(2, 10))], round(rnd.uniform(0.3, 0.9), 3)))
+    facts += [("Passes", [node(i)], 1) for i in range(n) if rnd.random() > 0.1]
+    sinks = list(range(n - 1, 0, -max(1, n // 8)))
+    facts += [("Sink", [node(i)], 1) for i in sinks]
+    facts += [("Fires", [node(i)], 0.8) for i in sinks]
+    return Model(facts,
+                 [rule(atom("Tainted", v), atom("Source", v)),
+                  rule(atom("Tainted", u), atom("Tainted", v), atom("Flow", v, u), atom("Passes", u)),
+                  rule(atom("Alarm", v), atom("Tainted", v), atom("Sink", v), atom("Fires", v))],
+                 [atom("Alarm", node(i)) for i in sinks],
+                 {"Source": ["symbol"], "Flow": ["symbol"] * 2, "Passes": ["symbol"],
+                  "Sink": ["symbol"], "Fires": ["symbol"], "Tainted": ["symbol"], "Alarm": ["symbol"]})
+
+
+def sidechannel(n, seed=1):
+    """PSouffle's side-channel analysis at scale: n hidden values, each
+    leaking through a few observations, and whether any critical
+    observation is explained."""
+    rnd = random.Random(seed)
+    obs = max(4, n // 2)
+    facts = [("Secret", [f"s{i}"], round(rnd.uniform(0.001, 0.02), 4)) for i in range(n)]
+    for i in range(n):
+        for k in rnd.sample(range(obs), 3):
+            facts.append(("Mapping", [f"s{i}", f"o{k}"], round(rnd.uniform(0.3, 0.95), 3)))
+    facts += [("Monitor", [f"o{k}"], round(rnd.uniform(0.5, 0.95), 3)) for k in range(obs)]
+    facts += [("Critical", [f"o{k}"], 1) for k in range(0, obs, 3)]
+    return Model(facts,
+                 [rule(atom("Leak", o), atom("Secret", v), atom("Mapping", v, o)),
+                  rule(atom("Explained", o), atom("Leak", o), atom("Monitor", o)),
+                  rule(atom("Compromised", "system"), atom("Explained", o), atom("Critical", o))],
+                 atom("Compromised", "system"),
+                 {"Secret": ["symbol"], "Mapping": ["symbol"] * 2, "Monitor": ["symbol"],
+                  "Critical": ["symbol"], "Leak": ["symbol"], "Explained": ["symbol"],
+                  "Compromised": ["symbol"]})
+
+
+def kg(n, seed=1, nqueries=20):
+    """A knowledge graph of extracted facts, each with its extraction's
+    confidence: places in a hierarchy with some wrong extra parents,
+    organisations and the people who work for them. Asks whether 20
+    people live in their first employer's country."""
+    rnd = random.Random(seed)
+    conf = lambda lo, hi: round(rnd.uniform(lo, hi), 3)
+    countries = [f"country{i}" for i in range(max(2, n // 400))]
+    regions = [f"region{i}" for i in range(max(4, n // 80))]
+    cities = [f"city{i}" for i in range(max(8, n // 10))]
+    facts, parent = [], {}
+    for reg in regions:
+        parent[reg] = rnd.choice(countries)
+        facts.append(("PartOf", [reg, parent[reg]], conf(0.8, 0.99)))
+    for city in cities:
+        parent[city] = rnd.choice(regions)
+        facts.append(("PartOf", [city, parent[city]], conf(0.8, 0.99)))
+        if rnd.random() < 0.15:
+            facts.append(("PartOf", [city, rnd.choice(regions)], conf(0.1, 0.4)))
+    orgs = [f"org{i}" for i in range(max(4, n // 5))]
+    for org in orgs:
+        parent[org] = rnd.choice(cities)
+        facts.append(("HQ", [org, parent[org]], conf(0.6, 0.99)))
+        if rnd.random() < 0.2:
+            facts.append(("HQ", [org, rnd.choice(cities)], conf(0.1, 0.5)))
+    people = [f"person{i}" for i in range(n)]
+    for person in people:
+        parent[person] = rnd.sample(orgs, 2)
+        for org in parent[person]:
+            facts.append(("WorksFor", [person, org], conf(0.3, 0.95)))
+    # each person's country through their first employer's headquarters
+    qs = [atom("LivesIn", who, parent[parent[parent[parent[who][0]]]])
+          for who in rnd.sample(people, min(nqueries, n))]
+    return Model(facts,
+                 [rule(atom("Within", x, y), atom("PartOf", x, y)),
+                  rule(atom("Within", x, z), atom("PartOf", x, y), atom("Within", y, z)),
+                  rule(atom("OrgIn", o, y), atom("HQ", o, x), atom("Within", x, y)),
+                  rule(atom("LivesIn", p, y), atom("WorksFor", p, o), atom("OrgIn", o, y))],
+                 qs,
+                 {"PartOf": ["symbol"] * 2, "Within": ["symbol"] * 2, "HQ": ["symbol"] * 2,
+                  "OrgIn": ["symbol"] * 2, "WorksFor": ["symbol"] * 2, "LivesIn": ["symbol"] * 2})
+
+
 # Each ladder runs from sizes every system finishes to past where
 # probalog times out, with at least three steps where probalog takes 1-10s.
 SUITES = {
@@ -135,4 +216,12 @@ SUITES = {
     "smokers": dict(gen=smokers, ladder=[(n,) for n in (20, 40, 60, 80, 100, 130, 160, 190)]),
     "sg": dict(gen=sg, ladder=[(d,) for d in (6, 8, 10, 11, 12, 13, 14, 15)]),
     "pointsto": dict(gen=pointsto, ladder=[(n,) for n in (50, 150, 300, 600, 1000, 1700, 2500, 4000, 6000, 9000)]),
+    # past 204800, probalog's memory nears 2 GB
+    "taint": dict(gen=taint, ladder=[(n,) for n in (400, 1600, 6400, 25600, 51200, 102400, 204800)]),
+    "sidechannel": dict(gen=sidechannel, ladder=[(n,) for n in (10, 20, 30, 40, 50, 60, 80, 120, 160, 240, 320)]),
+    "kg": dict(gen=kg, ladder=[(n,) for n in (800, 3200, 12800, 25600, 51200, 102400, 204800)]),
 }
+
+# tddlog's positive-Datalog families, where setup.sh has fetched them
+from tddlog_suites import suites as tddlog_families  # noqa: E402
+SUITES.update(tddlog_families())

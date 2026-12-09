@@ -29,7 +29,7 @@ SYSTEMS = ["probalog", "probalog-certain", "problog", "pita", "souffle", "psouff
 # tuple's first round, so it is wrong when derivation lengths differ.
 CHECKS = [("problog", "probalog", True), ("pita", "probalog", True),
           ("psouffle", "probalog", False), ("souffle", "probalog-certain", True),
-          ("engine", "probalog", True)]
+          ("engine", "probalog", True), ("tddlog", "probalog", True)]
 REGRESSION = 0.15
 REGRESSION_FLOOR = 1.0
 

@@ -12,7 +12,7 @@
 ;; Exponential in the number of uncertain facts, so this is for checking
 ;; the engine on small programs. It shares only the parser with it.
 ;;
-;;   racket reference.rkt FILE ...        compare the engine against it
+;;   racket test/reference.rkt FILE ...   compare the engine against it
 ;;
 ;; Needs `souffle` on the PATH, or SOUFFLE set to it.
 
@@ -20,7 +20,7 @@
 
 (require racket/match racket/list racket/string racket/port
          racket/file racket/system racket/vector
-         "lang/parser.rkt")
+         "../lang/parser.rkt")
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Reading a program

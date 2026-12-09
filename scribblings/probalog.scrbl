@@ -46,8 +46,8 @@
 			      guard-implies
 			      guard-equiv?
 			      guard-prob
-			      guard-known-true?
-			      guard-known-false?
+			      guard-true?
+			      guard-false?
 			      reset-guards!
 			      add-reset-hook!
 			      guard-stats))
@@ -277,7 +277,7 @@ and a list of rules.
   @emph{provably} certain, not that its probability rounded to
   @racket[1] or @racket[0]. An outcome is dropped only when it is
   impossible, which @racket[query-fact] decides with
-  @racket[guard-known-false?] rather than by weighing --- see there for
+  @racket[guard-false?] rather than by weighing --- see there for
   why the two differ.
 }
 
@@ -365,7 +365,7 @@ TP-compilation (Vlasselaer, Van den Broeck, Kimmig, Meert & De Raedt,
 IJAR 2016).
 
 A guard is not a Racket boolean and cannot be branched on. Ask
-@racket[guard-known-true?] or @racket[guard-known-false?] instead, or
+@racket[guard-true?] or @racket[guard-false?] instead, or
 weigh it with @racket[guard-prob].
 
 @deftogether[(@defproc[(guard-true) any/c]
@@ -398,8 +398,8 @@ weigh it with @racket[guard-prob].
   which is what the fixpoint loop is built on.
 }
 
-@deftogether[(@defproc[(guard-known-true? [g any/c]) boolean?]
-	      @defproc[(guard-known-false? [g any/c]) boolean?])]{
+@deftogether[(@defproc[(guard-true? [g any/c]) boolean?]
+	      @defproc[(guard-false? [g any/c]) boolean?])]{
   Whether a guard holds in every world, or in none.
 
   These are exact, and are the right way to ask whether an outcome is
@@ -407,7 +407,7 @@ weigh it with @racket[guard-prob].
   @racket[1] into constants, every variable has probability strictly
   between them and every satisfying assignment carries positive weight
   --- so a guard has probability zero @emph{exactly} when
-  @racket[guard-known-false?] holds of it. Comparing
+  @racket[guard-false?] holds of it. Comparing
   @racket[guard-prob] against zero is not equivalent: a probability of
   @racket[(- 1 (expt 2 -60))] rounds to @racket[1.0] in a flonum, which
   would make a possible outcome look impossible.

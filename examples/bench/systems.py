@@ -117,6 +117,8 @@ def term_souffle(t):
 
 
 def render(a, name, term):
+    if not a[1] and term is term_prolog:
+        return name(a[0])
     return f"{name(a[0])}({', '.join(term(t) for t in a[1])})"
 
 
@@ -128,7 +130,7 @@ def probalog_source(m, certain=False):
     for head, body in m.rules:
         out.append(f"{render(head, str, term_probalog)} :- "
                    + ", ".join(render(a, str, term_probalog) for a in body) + ".")
-    out.append(f"? {render(m.query, str, term_probalog)}.")
+    out += [f"? {render(q, str, term_probalog)}." for q in queries(m)]
     return "\n".join(out) + "\n"
 
 
@@ -154,31 +156,57 @@ def souffle_rules(m):
             for head, body in m.rules]
 
 
-def query_tuple(m):
-    return tuple(str(t) for t in m.query[1])
+def queries(m):
+    """A model's query atoms: one, or a list. A system's answer for a list
+    is the sum of their probabilities."""
+    return m.query if isinstance(m.query, list) else [m.query]
 
 
-def probalog_answer(out):
+def query_tuple(q):
+    return tuple(str(t) for t in q[1])
+
+
+def total(xs):
+    return None if not xs or None in xs else sum(xs)
+
+
+def probalog_line(line):
     """#t / #f, or the probability that the queried fact holds."""
-    last = (out or "").strip().splitlines()[-1:] or [""]
-    last = last[0]
-    m = re.search(r"#t ([0-9.eE+-]+)", last)
+    m = re.search(r"#t ([0-9.eE+-]+)", line)
     if m:
         return float(m.group(1))
-    if last.endswith(": #t"):
+    if line.endswith(": #t"):
         return 1.0
-    if last.endswith(": #f"):
+    if line.endswith(": #f"):
         return 0.0
     return None
 
 
-def first_float(text):
+def probalog_answer(out, n=1):
+    """The sum over the last n answer lines."""
+    lines = (out or "").strip().splitlines()[-n:]
+    return total([probalog_line(l) for l in lines]) if len(lines) == n else None
+
+
+def prolog_answers(out, n):
+    """The sum of the last n `atom: p` lines of ProbLog or tddlog."""
+    hits = [re.search(r":\s*([0-9.eE+-]+)\s*$", l) for l in (out or "").strip().splitlines()]
+    ps = [float(h.group(1)) for h in hits if h][-n:]
+    return total(ps) if len(ps) == n else None
+
+
+def prolog_queries(m):
+    return [f"query({render(q, lower, term_prolog)})." for q in queries(m)]
+
+
+def all_floats(text, n):
+    ps = []
     for line in (text or "").splitlines():
         try:
-            return float(line.strip())
+            ps.append(float(line.strip()))
         except ValueError:
             continue
-    return None
+    return total(ps[-n:]) if len(ps) >= n else None
 
 
 def failure(status, out):
@@ -212,7 +240,7 @@ class Probalog(System):
         with open(path, "w") as fh:
             fh.write(probalog_source(m, self.certain))
         status, t, out = timed([self.racket, path])
-        return status, t, probalog_answer(out) if status == "ok" else None, failure(status, out)
+        return status, t, probalog_answer(out, len(queries(m))) if status == "ok" else None, failure(status, out)
 
 
 class ProbLog(System):
@@ -231,15 +259,30 @@ class ProbLog(System):
     def run(self, m, case_dir):
         path = os.path.join(case_dir, "problog.pl")
         with open(path, "w") as fh:
-            fh.write("\n".join(prolog_clauses(m) + [f"query({render(m.query, lower, term_prolog)})."]) + "\n")
+            fh.write("\n".join(prolog_clauses(m) + prolog_queries(m)) + "\n")
         status, t, out = timed([*self.cmd, "-k", "sdd", path])
         if status != "ok":
             return status, None, None, failure(status, out)
-        answer = None
-        if status == "ok":
-            hit = re.search(r":\s*([0-9.eE+-]+)\s*$", out.strip().splitlines()[-1]) if out.strip() else None
-            answer = float(hit.group(1)) if hit else None
-        return status, t, answer, {}
+        return status, t, prolog_answers(out, len(queries(m))), {}
+
+
+class TddLog(System):
+    name = "tddlog"
+
+    def __init__(self):
+        self.bin = tool("TDDLOG", shutil.which("tddlog") or os.path.expanduser("~/.cargo/bin/tddlog"))
+
+    def available(self):
+        return version([self.bin, "--version"], r"tddlog")
+
+    def run(self, m, case_dir):
+        path = os.path.join(case_dir, "tddlog.pl")
+        with open(path, "w") as fh:
+            fh.write("\n".join(prolog_clauses(m) + prolog_queries(m)) + "\n")
+        status, t, out = timed([self.bin, "--precision", "15", path])
+        if status != "ok":
+            return status, None, None, failure(status, out)
+        return status, t, prolog_answers(out, len(queries(m))), {}
 
 
 class Pita(System):
@@ -263,10 +306,11 @@ class Pita(System):
         with open(path, "w") as fh:
             fh.write("\n".join([":- use_module(library(pita)).", ":- pita.", ":- begin_lpad."]
                                + prolog_clauses(m) + [":- end_lpad."]) + "\n")
-        q = render(m.query, lower, term_prolog)
-        goal = f"{self.attach()}consult('{path}'), ((prob({q},P)->true;P=0.0), format('~w~n',[P]))"
+        each = ", ".join(f"((prob({render(q, lower, term_prolog)},P{i})->true;P{i}=0.0), format('~w~n',[P{i}]))"
+                         for i, q in enumerate(queries(m)))
+        goal = f"{self.attach()}consult('{path}'), {each}"
         status, t, out = timed([self.bin, "-g", goal, "-t", "halt"], env=self.env)
-        return status, t, first_float(out) if status == "ok" else None, failure(status, out)
+        return status, t, all_floats(out, len(queries(m))) if status == "ok" else None, failure(status, out)
 
 
 class Souffle(System):
@@ -282,8 +326,8 @@ class Souffle(System):
         path = os.path.join(case_dir, "souffle.dl")
         out_dir = os.path.join(case_dir, "souffle-out")
         os.makedirs(out_dir, exist_ok=True)
-        qrel = lower(m.query[0])
-        lines = souffle_decls(m) + [f".output {qrel}"]
+        qrels = sorted({lower(q[0]) for q in queries(m)})
+        lines = souffle_decls(m) + [f".output {r}" for r in qrels]
         lines += [f"{render((pred, args), lower, term_souffle)}." for pred, args, _ in m.facts]
         lines += souffle_rules(m)
         with open(path, "w") as fh:
@@ -291,11 +335,11 @@ class Souffle(System):
         status, t, out = timed([self.bin, "-D", out_dir, path], env=tool_env())
         if status != "ok":
             return status, None, None, failure(status, out)
-        answer = None
-        if status == "ok":
-            with open(os.path.join(out_dir, f"{qrel}.csv")) as fh:
-                tuples = {tuple(row) for row in csv.reader(fh, delimiter="\t") if row}
-            answer = 1.0 if query_tuple(m) in tuples else 0.0
+        tuples = {}
+        for r in qrels:
+            with open(os.path.join(out_dir, f"{r}.csv")) as fh:
+                tuples[r] = {tuple(row) for row in csv.reader(fh, delimiter="\t") if row}
+        answer = sum(1.0 if query_tuple(q) in tuples[lower(q[0])] else 0.0 for q in queries(m))
         return status, t, answer, {}
 
 
@@ -317,16 +361,16 @@ class PSouffle(System):
         in_dir, out_dir = os.path.join(work, "input"), os.path.join(work, "output")
         os.makedirs(in_dir, exist_ok=True)
         os.makedirs(out_dir, exist_ok=True)
-        qrel = lower(m.query[0])
+        qrels = sorted({lower(q[0]) for q in queries(m)})
         base = {pred for pred, _, _ in m.facts}
         lines = []
         for decl, pred in zip(souffle_decls(m), m.types):
             lines.append(decl)
             if pred in base:
                 lines.append(f".input {lower(pred)}")
-        lines.append(f".output {qrel}")
+        lines += [f".output {r}" for r in qrels]
         lines += souffle_rules(m)
-        lines.append(f"query({qrel}({', '.join('_' * len(m.query[1]))})).")
+        lines += sorted({f"query({lower(q[0])}({', '.join('_' * len(q[1]))}))." for q in queries(m)})
         prog = os.path.join(work, "compute.dl")
         with open(prog, "w") as fh:
             fh.write("\n".join(lines) + "\n")
@@ -349,17 +393,16 @@ class PSouffle(System):
                                 "--logfile", "run"], env=self.env)
         if status != "ok":
             return status, None, None, dict(extra, **failure(status, out))
-        answer = None
-        if status == "ok":
-            path = os.path.join(out_dir, "facts.prob")
-            if os.path.exists(path):
-                with open(path) as fh:
-                    for line in fh:
-                        hit = PSOUFFLE_ANSWER.match(line.strip())
-                        if hit and tuple(a.strip().strip('"') for a in hit.group(2).split(",")
-                                         if a.strip()) == query_tuple(m):
-                            answer = float(hit.group(3))
-            answer = 0.0 if answer is None else answer
+        found = {}
+        path = os.path.join(out_dir, "facts.prob")
+        if os.path.exists(path):
+            with open(path) as fh:
+                for line in fh:
+                    hit = PSOUFFLE_ANSWER.match(line.strip())
+                    if hit:
+                        args = tuple(a.strip().strip('"') for a in hit.group(2).split(",") if a.strip())
+                        found[(hit.group(1), args)] = float(hit.group(3))
+        answer = sum(found.get((lower(q[0]), query_tuple(q)), 0.0) for q in queries(m))
         return status, t, answer, extra
 
 
@@ -379,17 +422,22 @@ class Engine(System):
         if not os.path.exists(path):
             with open(path, "w") as fh:
                 fh.write(probalog_source(m))
+        # The helper's own limit cannot interrupt a long call into rsdd, so
+        # the process is also killed past the limit, with room for loading
+        # and the repeats of a short run.
         status, _, out = timed([self.racket, os.path.join(HERE, "collect-engine.rkt"),
-                                "mode", self.mode, path], timeout=TIMEOUT * 4 + 30)
+                                "mode", self.mode, path], timeout=TIMEOUT + 5)
+        if status == "timeout":
+            return "timeout", None, None, dict(note="killed: a call into rsdd ran past the limit")
         if status != "ok":
             return "error", None, None, dict(detail=out)
         r = json.loads(out)
         extra = {k: val for k, val in r.items() if k not in ("status", "ms", "runs_ms", "answers")}
-        answer = probalog_answer("x: " + r["answers"][0]) if r.get("answers") else None
+        answer = total([probalog_line("x: " + a) for a in r["answers"]]) if r.get("answers") else None
         runs = [ms / 1000 for ms in r.get("runs_ms", [])]
         return r["status"], (r["ms"] / 1000 if r["status"] == "ok" else None), answer, dict(extra, runs=runs)
 
 
 def all_systems():
-    return [Probalog(), Probalog(certain=True), ProbLog(), Pita(), Souffle(), PSouffle(),
+    return [Probalog(), Probalog(certain=True), ProbLog(), TddLog(), Pita(), Souffle(), PSouffle(),
             Engine("magic")]

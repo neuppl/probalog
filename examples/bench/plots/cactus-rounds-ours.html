@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<title>probalog cactus plot</title>
+<style>
+.viz-root {
+  color-scheme: light;
+  --surface-1: #fcfcfb; --surface-2: #f0efec; --grid: #e4e3df;
+  --text-primary: #0b0b0b; --text-secondary: #52514e; --text-muted: #77766f;
+  --series-1: #2a78d6; --series-2: #eb6834; --series-3: #1baf7a; --series-4: #eda100; --series-5: #e87ba4; --series-6: #008300; --series-7: #77766f;
+}
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])) .viz-root {
+    color-scheme: dark;
+    --surface-1: #1a1a19; --surface-2: #262624; --grid: #33332f;
+    --text-primary: #f0efec; --text-secondary: #c3c2b7; --text-muted: #9a998f;
+    --series-1: #3987e5; --series-2: #d95926; --series-3: #199e70; --series-4: #c98500; --series-5: #d55181; --series-6: #008300; --series-7: #9a998f;
+  }
+}
+:root[data-theme="dark"] .viz-root {
+  color-scheme: dark;
+  --surface-1: #1a1a19; --surface-2: #262624; --grid: #33332f;
+  --text-primary: #f0efec; --text-secondary: #c3c2b7; --text-muted: #9a998f;
+  --series-1: #3987e5; --series-2: #d95926; --series-3: #199e70; --series-4: #c98500; --series-5: #d55181; --series-6: #008300;
+}
+body { margin: 0; }
+.viz-root { background: var(--surface-1); color: var(--text-primary);
+  font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; padding: 24px; min-height: 100vh; box-sizing: border-box; }
+h1 { font-size: 18px; font-weight: 600; margin: 0 0 4px; }
+.sub { color: var(--text-secondary); margin: 0 0 16px; max-width: 760px; }
+.legend { display: flex; gap: 6px 14px; flex-wrap: wrap; margin: 0 0 8px; color: var(--text-secondary); }
+.legend button { position: relative; display: inline-flex; align-items: center; gap: 6px; font: inherit;
+  color: inherit; background: none; border: 0; border-radius: 4px; padding: 4px 6px; cursor: pointer; }
+.legend button:hover, .legend button:focus-visible { background: var(--surface-2); outline: none; }
+.legend button[aria-pressed="false"] { opacity: .45; text-decoration: line-through; }
+.legend i { display: inline-block; width: 16px; height: 2px; border-radius: 1px; }
+.legend .desc { display: none; position: absolute; left: 0; top: calc(100% + 4px); z-index: 2; width: 280px;
+  text-align: left; text-decoration: none; background: var(--surface-2); color: var(--text-primary);
+  border-radius: 6px; padding: 8px 10px; font-size: 12px; box-shadow: 0 2px 8px rgba(0,0,0,.15); }
+.legend button:hover .desc, .legend button:focus-visible .desc { display: block; }
+.hitline { cursor: pointer; }
+.chart { position: relative; max-width: 900px; }
+svg { display: block; width: 100%; height: auto; overflow: visible; }
+.tick text, .axis-label { fill: var(--text-muted); font-size: 12px; }
+.grid line { stroke: var(--grid); stroke-width: 1; }
+.endlabel { fill: var(--text-secondary); font-size: 12px; }
+.tooltip { position: absolute; pointer-events: none; background: var(--surface-2); color: var(--text-primary);
+  border-radius: 6px; padding: 8px 10px; font-size: 12px; box-shadow: 0 2px 8px rgba(0,0,0,.15);
+  display: none; min-width: 180px; }
+.tooltip .row { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+.tooltip .row i { width: 12px; height: 2px; border-radius: 1px; display: inline-block; }
+.tooltip strong { font-weight: 600; }
+.tooltip .muted { color: var(--text-muted); }
+details { margin-top: 20px; max-width: 900px; }
+summary { cursor: pointer; color: var(--text-secondary); }
+table { border-collapse: collapse; margin-top: 8px; font-size: 12px; }
+th, td { padding: 3px 10px; text-align: right; border-bottom: 1px solid var(--grid); }
+th:first-child, td:first-child { text-align: left; }
+th { color: var(--text-secondary); font-weight: 600; }
+.foot { color: var(--text-muted); font-size: 12px; margin-top: 12px; max-width: 900px; }
+</style></head>
+<body><div class="viz-root">
+<h1>Instances solved within the time limit</h1>
+<p class="sub" id="sub"></p>
+<div class="legend" id="legend"></div>
+<div class="chart" id="chart"><div class="tooltip" id="tip" role="status"></div></div>
+<p class="foot" id="foot"></p>
+<details><summary>Table view</summary><div id="table"></div></details>
+</div>
+<script>
+const DATA = {"systems": [{"key": "tddlog", "label": "tddlog", "desc": "Tractables' Rust engine: grounds and simplifies, then compiles bottom up into tree decision diagrams, racing several layouts.", "slot": 5, "solved": [{"t": 0.004630000000020118, "case": "sg [6]"}, {"t": 0.004905042000018511, "case": "chordring [12]"}, {"t": 0.00493775000001051, "case": "dag [6, 3]"}, {"t": 0.0049558750000073815, "case": "sg [8]"}, {"t": 0.005983832999959304, "case": "pointsto [50]"}, {"t": 0.006215333000000101, "case": "smokers [20]"}, {"t": 0.0065220840000392855, "case": "dag [6, 4]"}, {"t": 0.007091209000009258, "case": "sg [10]"}, {"t": 0.0073197920000040995, "case": "ring [250]"}, {"t": 0.00781579100001295, "case": "chordring [20]"}, {"t": 0.009979375000000346, "case": "sg [11]"}, {"t": 0.011023624999978665, "case": "ring [500]"}, {"t": 0.011256666999997833, "case": "pointsto [150]"}, {"t": 0.01566654200001949, "case": "sg [12]"}, {"t": 0.016432041999991043, "case": "ring [1000]"}, {"t": 0.016899290999958794, "case": "chordring [30]"}, {"t": 0.02546970800000281, "case": "smokers [40]"}, {"t": 0.025524000000018532, "case": "pointsto [300]"}, {"t": 0.0264475000000175, "case": "sg [13]"}, {"t": 0.026710707999995975, "case": "ring [2000]"}, {"t": 0.028500916999973924, "case": "chordring [40]"}, {"t": 0.04770916699999361, "case": "sg [14]"}, {"t": 0.049701249999998254, "case": "chordring [50]"}, {"t": 0.05009554200000821, "case": "ring [4000]"}, {"t": 0.0603675419999945, "case": "smokers [60]"}, {"t": 0.07214029200000027, "case": "ring [6000]"}, {"t": 0.07490587499989942, "case": "pointsto [600]"}, {"t": 0.0808031660000097, "case": "chordring [60]"}, {"t": 0.08819958300000508, "case": "sg [15]"}, {"t": 0.08912487500003863, "case": "chordring [70]"}, {"t": 0.09577516699999933, "case": "ring [8000]"}, {"t": 0.10249337499999456, "case": "chordring [80]"}, {"t": 0.12286525000001802, "case": "smokers [80]"}, {"t": 0.14151120799999717, "case": "ring [11000]"}, {"t": 0.19234912500007795, "case": "pointsto [1000]"}, {"t": 0.20488149999999905, "case": "smokers [100]"}, {"t": 0.206114499999984, "case": "ring [16000]"}, {"t": 0.26674408299999186, "case": "dag [6, 5]"}, {"t": 0.4244215420000046, "case": "smokers [130]"}, {"t": 0.5298849580000251, "case": "pointsto [1700]"}, {"t": 0.7471235000000434, "case": "smokers [160]"}, {"t": 1.1284691669999347, "case": "pointsto [2500]"}, {"t": 1.2023168749999513, "case": "smokers [190]"}, {"t": 2.830178624999917, "case": "pointsto [4000]"}, {"t": 6.423155582999925, "case": "pointsto [6000]"}], "wrong": 0}, {"key": "engine", "label": "probalog engine", "desc": "probalog's evaluation timed in-process: the same work as probalog without startup and loading.", "slot": 6, "solved": [{"t": 0.000853999999999985, "case": "chordring [12]"}, {"t": 0.0011009999999999991, "case": "sg [6]"}, {"t": 0.0013460000000000037, "case": "smokers [20]"}, {"t": 0.002019999999999982, "case": "dag [6, 3]"}, {"t": 0.0025360000000000014, "case": "smokers [40]"}, {"t": 0.003257000000000005, "case": "sg [8]"}, {"t": 0.003757000000000005, "case": "smokers [60]"}, {"t": 0.004641000000000019, "case": "pointsto [50]"}, {"t": 0.004994000000000028, "case": "smokers [80]"}, {"t": 0.005153999999999996, "case": "ring [250]"}, {"t": 0.006420000000000016, "case": "smokers [100]"}, {"t": 0.008169999999999959, "case": "smokers [130]"}, {"t": 0.008750999999999976, "case": "chordring [20]"}, {"t": 0.009504999999999996, "case": "ring [500]"}, {"t": 0.010191999999999951, "case": "smokers [160]"}, {"t": 0.011877999999999986, "case": "dag [6, 4]"}, {"t": 0.01260899999999998, "case": "smokers [190]"}, {"t": 0.012948000000000036, "case": "sg [10]"}, {"t": 0.014906999999999983, "case": "pointsto [150]"}, {"t": 0.017649999999999978, "case": "ring [1000]"}, {"t": 0.025728999999999985, "case": "sg [11]"}, {"t": 0.032694000000000015, "case": "pointsto [300]"}, {"t": 0.03687799999999999, "case": "chordring [30]"}, {"t": 0.03786900000000003, "case": "ring [2000]"}, {"t": 0.05599799999999994, "case": "sg [12]"}, {"t": 0.07219099999999998, "case": "chordring [40]"}, {"t": 0.07735500000000002, "case": "pointsto [600]"}, {"t": 0.09659300000000001, "case": "ring [4000]"}, {"t": 0.11882100000000002, "case": "sg [13]"}, {"t": 0.11998699999999997, "case": "ring [6000]"}, {"t": 0.12070900000000007, "case": "dag [6, 5]"}, {"t": 0.163115, "case": "ring [8000]"}, {"t": 0.16325299999999993, "case": "pointsto [1000]"}, {"t": 0.21183800000000003, "case": "chordring [50]"}, {"t": 0.24374400000000002, "case": "ring [11000]"}, {"t": 0.26770400000000005, "case": "chordring [60]"}, {"t": 0.27272500000000016, "case": "sg [14]"}, {"t": 0.36491100000000004, "case": "ring [16000]"}, {"t": 0.3950810000000001, "case": "pointsto [1700]"}, {"t": 0.6000250000000001, "case": "sg [15]"}, {"t": 0.7592760000000001, "case": "chordring [80]"}, {"t": 0.764414, "case": "pointsto [2500]"}, {"t": 0.8259569999999999, "case": "chordring [70]"}, {"t": 1.1222429999999994, "case": "dag [6, 6]"}, {"t": 1.7679360000000002, "case": "dag [7, 6]"}, {"t": 1.8341419999999997, "case": "pointsto [4000]"}, {"t": 2.558707, "case": "dag [8, 6]"}, {"t": 3.715755, "case": "dag [9, 6]"}, {"t": 4.163103, "case": "pointsto [6000]"}, {"t": 5.074096, "case": "dag [10, 6]"}, {"t": 8.179839, "case": "dag [12, 6]"}, {"t": 9.263124, "case": "pointsto [9000]"}], "wrong": 0}, {"key": "engine-rounds", "label": "probalog engine, rounds", "desc": "The engine before ground-first: guards rebuilt round after round until none changes. Timed in-process.", "slot": 7, "solved": [{"t": 0.002091000000000008, "case": "dag [6, 3]"}, {"t": 0.0026240000000000234, "case": "chordring [12]"}, {"t": 0.00361099999999999, "case": "sg [6]"}, {"t": 0.004824999999999989, "case": "pointsto [50]"}, {"t": 0.007846000000000004, "case": "ring [250]"}, {"t": 0.010119, "case": "sg [8]"}, {"t": 0.013052999999999997, "case": "dag [6, 4]"}, {"t": 0.013244000000000028, "case": "smokers [20]"}, {"t": 0.015167000000000002, "case": "pointsto [150]"}, {"t": 0.018560000000000004, "case": "ring [500]"}, {"t": 0.03321299999999999, "case": "pointsto [300]"}, {"t": 0.03534699999999998, "case": "chordring [20]"}, {"t": 0.05340699999999998, "case": "sg [10]"}, {"t": 0.06104000000000002, "case": "ring [1000]"}, {"t": 0.072125, "case": "smokers [40]"}, {"t": 0.07867500000000001, "case": "pointsto [600]"}, {"t": 0.13896399999999995, "case": "sg [11]"}, {"t": 0.142387, "case": "dag [6, 5]"}, {"t": 0.16660000000000003, "case": "pointsto [1000]"}, {"t": 0.19941700000000004, "case": "chordring [30]"}, {"t": 0.27369299999999996, "case": "ring [2000]"}, {"t": 0.28926599999999997, "case": "smokers [60]"}, {"t": 0.39054999999999995, "case": "pointsto [1700]"}, {"t": 0.5797519999999999, "case": "sg [12]"}, {"t": 0.758092, "case": "pointsto [2500]"}, {"t": 0.8121000000000002, "case": "smokers [80]"}, {"t": 0.8657710000000001, "case": "chordring [40]"}, {"t": 0.8987650000000001, "case": "sg [13]"}, {"t": 1.238382, "case": "dag [6, 6]"}, {"t": 1.2709780000000006, "case": "ring [4000]"}, {"t": 1.3650890000000002, "case": "smokers [100]"}, {"t": 1.5072199999999998, "case": "chordring [50]"}, {"t": 1.902804, "case": "pointsto [4000]"}, {"t": 2.072981, "case": "sg [14]"}, {"t": 2.6931389999999995, "case": "ring [6000]"}, {"t": 2.9428110000000003, "case": "smokers [130]"}, {"t": 3.0090620000000006, "case": "dag [7, 6]"}, {"t": 4.179889, "case": "pointsto [6000]"}, {"t": 4.286738000000001, "case": "dag [8, 6]"}, {"t": 4.4351020000000005, "case": "chordring [60]"}, {"t": 5.174747999999999, "case": "sg [15]"}, {"t": 5.349291999999999, "case": "dag [9, 6]"}, {"t": 6.107841, "case": "smokers [160]"}, {"t": 7.073293, "case": "dag [10, 6]"}, {"t": 8.869834999999998, "case": "ring [8000]"}, {"t": 9.474065999999999, "case": "pointsto [9000]"}], "wrong": 0}], "total": 52, "suites": 6, "timeout": 10, "source": "rounds-ours.json", "commit": "working tree", "generated": "2026-11-05T13:07:24", "cases": [{"case": "chordring [12]", "tddlog": "0.00s", "engine": "0.00s", "engine-rounds": "0.00s"}, {"case": "chordring [20]", "tddlog": "0.01s", "engine": "0.01s", "engine-rounds": "0.04s"}, {"case": "chordring [30]", "tddlog": "0.02s", "engine": "0.04s", "engine-rounds": "0.20s"}, {"case": "chordring [40]", "tddlog": "0.03s", "engine": "0.07s", "engine-rounds": "0.87s"}, {"case": "chordring [50]", "tddlog": "0.05s", "engine": "0.21s", "engine-rounds": "1.51s"}, {"case": "chordring [60]", "tddlog": "0.08s", "engine": "0.27s", "engine-rounds": "4.44s"}, {"case": "chordring [70]", "tddlog": "0.09s", "engine": "0.83s"}, {"case": "chordring [80]", "tddlog": "0.10s", "engine": "0.76s"}, {"case": "dag [10, 6]", "engine": "5.07s", "engine-rounds": "7.07s"}, {"case": "dag [12, 6]", "engine": "8.18s"}, {"case": "dag [6, 3]", "tddlog": "0.00s", "engine": "0.00s", "engine-rounds": "0.00s"}, {"case": "dag [6, 4]", "tddlog": "0.01s", "engine": "0.01s", "engine-rounds": "0.01s"}, {"case": "dag [6, 5]", "tddlog": "0.27s", "engine": "0.12s", "engine-rounds": "0.14s"}, {"case": "dag [6, 6]", "engine": "1.12s", "engine-rounds": "1.24s"}, {"case": "dag [7, 6]", "engine": "1.77s", "engine-rounds": "3.01s"}, {"case": "dag [8, 6]", "engine": "2.56s", "engine-rounds": "4.29s"}, {"case": "dag [9, 6]", "engine": "3.72s", "engine-rounds": "5.35s"}, {"case": "pointsto [1000]", "tddlog": "0.19s", "engine": "0.16s", "engine-rounds": "0.17s"}, {"case": "pointsto [150]", "tddlog": "0.01s", "engine": "0.01s", "engine-rounds": "0.02s"}, {"case": "pointsto [1700]", "tddlog": "0.53s", "engine": "0.40s", "engine-rounds": "0.39s"}, {"case": "pointsto [2500]", "tddlog": "1.13s", "engine": "0.76s", "engine-rounds": "0.76s"}, {"case": "pointsto [300]", "tddlog": "0.03s", "engine": "0.03s", "engine-rounds": "0.03s"}, {"case": "pointsto [4000]", "tddlog": "2.83s", "engine": "1.83s", "engine-rounds": "1.90s"}, {"case": "pointsto [50]", "tddlog": "0.01s", "engine": "0.00s", "engine-rounds": "0.00s"}, {"case": "pointsto [6000]", "tddlog": "6.42s", "engine": "4.16s", "engine-rounds": "4.18s"}, {"case": "pointsto [600]", "tddlog": "0.07s", "engine": "0.08s", "engine-rounds": "0.08s"}, {"case": "pointsto [9000]", "engine": "9.26s", "engine-rounds": "9.47s"}, {"case": "ring [1000]", "tddlog": "0.02s", "engine": "0.02s", "engine-rounds": "0.06s"}, {"case": "ring [11000]", "tddlog": "0.14s", "engine": "0.24s"}, {"case": "ring [16000]", "tddlog": "0.21s", "engine": "0.36s"}, {"case": "ring [2000]", "tddlog": "0.03s", "engine": "0.04s", "engine-rounds": "0.27s"}, {"case": "ring [250]", "tddlog": "0.01s", "engine": "0.01s", "engine-rounds": "0.01s"}, {"case": "ring [4000]", "tddlog": "0.05s", "engine": "0.10s", "engine-rounds": "1.27s"}, {"case": "ring [500]", "tddlog": "0.01s", "engine": "0.01s", "engine-rounds": "0.02s"}, {"case": "ring [6000]", "tddlog": "0.07s", "engine": "0.12s", "engine-rounds": "2.69s"}, {"case": "ring [8000]", "tddlog": "0.10s", "engine": "0.16s", "engine-rounds": "8.87s"}, {"case": "sg [10]", "tddlog": "0.01s", "engine": "0.01s", "engine-rounds": "0.05s"}, {"case": "sg [11]", "tddlog": "0.01s", "engine": "0.03s", "engine-rounds": "0.14s"}, {"case": "sg [12]", "tddlog": "0.02s", "engine": "0.06s", "engine-rounds": "0.58s"}, {"case": "sg [13]", "tddlog": "0.03s", "engine": "0.12s", "engine-rounds": "0.90s"}, {"case": "sg [14]", "tddlog": "0.05s", "engine": "0.27s", "engine-rounds": "2.07s"}, {"case": "sg [15]", "tddlog": "0.09s", "engine": "0.60s", "engine-rounds": "5.17s"}, {"case": "sg [6]", "tddlog": "0.00s", "engine": "0.00s", "engine-rounds": "0.00s"}, {"case": "sg [8]", "tddlog": "0.00s", "engine": "0.00s", "engine-rounds": "0.01s"}, {"case": "smokers [100]", "tddlog": "0.20s", "engine": "0.01s", "engine-rounds": "1.37s"}, {"case": "smokers [130]", "tddlog": "0.42s", "engine": "0.01s", "engine-rounds": "2.94s"}, {"case": "smokers [160]", "tddlog": "0.75s", "engine": "0.01s", "engine-rounds": "6.11s"}, {"case": "smokers [190]", "tddlog": "1.20s", "engine": "0.01s"}, {"case": "smokers [20]", "tddlog": "0.01s", "engine": "0.00s", "engine-rounds": "0.01s"}, {"case": "smokers [40]", "tddlog": "0.03s", "engine": "0.00s", "engine-rounds": "0.07s"}, {"case": "smokers [60]", "tddlog": "0.06s", "engine": "0.00s", "engine-rounds": "0.29s"}, {"case": "smokers [80]", "tddlog": "0.12s", "engine": "0.00s", "engine-rounds": "0.81s"}]};
+const W = 900, H = 460, M = {l: 56, r: 120, t: 12, b: 44};
+const NS = "http://www.w3.org/2000/svg";
+const el = (n, a = {}, p) => { const e = document.createElementNS(NS, n);
+  for (const k in a) e.setAttribute(k, a[k]); if (p) p.appendChild(e); return e; };
+const txt = (s) => document.createTextNode(s);
+const fmt = (t) => t < 1 ? t.toFixed(2) + "s" : t.toFixed(1) + "s";
+
+document.getElementById("sub").appendChild(txt(
+  `Instances each system solves within a given time per instance: a higher curve solves more, one further left solves them sooner; times under 0.05s are drawn at 0.05s. ` +
+  `${DATA.total} instances across ${DATA.suites} suites; ${DATA.timeout}s limit per run; wall clock including startup, but probalog engine is probalog's engine timed in-process.`));
+// legend entries are toggles; hovering one describes the system
+const hidden = new Set();
+const legend = document.getElementById("legend");
+function toggle(key) { hidden.has(key) ? hidden.delete(key) : hidden.add(key); render(); }
+DATA.systems.forEach(s => { const b = document.createElement("button"); b.type = "button";
+  b.dataset.key = s.key; b.setAttribute("aria-pressed", "true");
+  b.setAttribute("aria-label", `${s.label}, ${s.solved.length} solved: ${s.desc} Click to hide or show.`);
+  const k = document.createElement("i"); k.style.background = `var(--series-${s.slot})`;
+  const d = document.createElement("span"); d.className = "desc"; d.setAttribute("aria-hidden", "true");
+  d.appendChild(txt(s.desc));
+  b.append(k, txt(`${s.label} (${s.solved.length})`), d);
+  b.addEventListener("click", () => toggle(s.key)); legend.appendChild(b); });
+
+const chart = document.getElementById("chart");
+const svg = el("svg", {viewBox: `0 0 ${W} ${H}`, role: "img",
+  "aria-label": "Instances solved within each time limit, per system"});
+chart.insertBefore(svg, chart.firstChild);
+const pw = W - M.l - M.r, ph = H - M.t - M.b;
+const tmin = 0.05, tmax = DATA.timeout;
+const x = (t) => M.l + (Math.log10(Math.max(t, tmin) / tmin) / Math.log10(tmax / tmin)) * pw;
+const y = (n) => M.t + ph - (n / DATA.total) * ph;
+
+const grid = el("g", {class: "grid"}, svg);
+const ticks = el("g", {class: "tick"}, svg);
+const step = DATA.total > 60 ? 20 : 10;
+for (let n = 0; n <= DATA.total; n += step) {
+  el("line", {x1: M.l, x2: M.l + pw, y1: y(n), y2: y(n)}, grid);
+  const lab = el("text", {x: M.l - 8, y: y(n) + 4, "text-anchor": "end"}, ticks);
+  lab.appendChild(txt(String(n))); }
+[0.1, 1, 10].filter(t => t <= tmax).forEach(t => {
+  const lab = el("text", {x: x(t), y: M.t + ph + 18, "text-anchor": "middle"}, ticks);
+  lab.appendChild(txt(t + "s")); });
+el("line", {x1: M.l, x2: M.l + pw, y1: M.t + ph, y2: M.t + ph, stroke: "var(--grid)"}, svg);
+const xl = el("text", {class: "axis-label", x: M.l + pw / 2, y: H - 6, "text-anchor": "middle"}, svg);
+xl.appendChild(txt("time limit per instance (log scale)"));
+const yl = el("text", {class: "axis-label", x: 14, y: M.t + ph / 2, "text-anchor": "middle",
+  transform: `rotate(-90 14 ${M.t + ph / 2})`}, svg);
+yl.appendChild(txt("instances solved"));
+
+// crosshair and one tooltip for every shown system at the hovered time limit
+const cross = el("line", {y1: M.t, y2: M.t + ph, stroke: "var(--text-muted)", "stroke-width": 1,
+  visibility: "hidden"}, svg);
+el("rect", {x: M.l, y: M.t, width: pw, height: ph, fill: "transparent"}, svg);
+const series = el("g", {}, svg);
+const tip = document.getElementById("tip");
+const shown = () => DATA.systems.filter(s => !hidden.has(s.key));
+
+// each curve steps up at every solved instance's time and runs on to the limit;
+// clicking a curve hides it, as its legend entry does
+function render() {
+  series.replaceChildren();
+  legend.querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", String(!hidden.has(b.dataset.key))));
+  const ends = [];
+  shown().forEach(s => {
+    const n = s.solved.length;
+    const pts = [`${x(tmin)},${y(0)}`];
+    s.solved.forEach((p, k) => pts.push(`${x(p.t)},${y(k)}`, `${x(p.t)},${y(k + 1)}`));
+    pts.push(`${x(tmax)},${y(n)}`);
+    el("polyline", {points: pts.join(" "), fill: "none", stroke: `var(--series-${s.slot})`, "stroke-width": 2,
+      "stroke-dasharray": s.key === "engine-rounds" ? "6 4" : "none", "stroke-linejoin": "round", "stroke-linecap": "round"}, series);
+    const hitline = el("polyline", {points: pts.join(" "), fill: "none", stroke: "transparent", "stroke-width": 12,
+      class: "hitline", "pointer-events": "stroke"}, series);
+    hitline.addEventListener("click", () => toggle(s.key));
+    el("circle", {cx: x(tmax), cy: y(n), r: 4, fill: `var(--series-${s.slot})`,
+      stroke: "var(--surface-1)", "stroke-width": 2}, series);
+    ends.push({cx: x(tmax), cy: y(n), label: `${s.label} ${n}`});
+  });
+  // labels sit right of their end dot; ones that would collide step down
+  ends.sort((a, b) => a.cy - b.cy);
+  let lastY = -Infinity;
+  ends.forEach(e => { const ly = Math.max(e.cy + 4, lastY + 15); lastY = ly;
+    if (Math.abs(ly - (e.cy + 4)) > 2) el("line", {x1: e.cx + 5, y1: e.cy, x2: e.cx + 10, y2: ly - 4,
+      stroke: "var(--text-muted)", "stroke-width": 1}, series);
+    const t = el("text", {class: "endlabel", x: e.cx + 12, y: ly}, series); t.appendChild(txt(e.label)); });
+}
+render();
+
+function show(evt) {
+  const r = svg.getBoundingClientRect(), sx = (evt.clientX - r.left) * W / r.width;
+  const f = Math.min(1, Math.max(0, (sx - M.l) / pw));
+  const t = tmin * Math.pow(tmax / tmin, f);
+  cross.setAttribute("x1", x(t)); cross.setAttribute("x2", x(t)); cross.setAttribute("visibility", "visible");
+  tip.replaceChildren();
+  const h = document.createElement("div"); h.className = "muted"; h.appendChild(txt(`solved within ${fmt(t)}`)); tip.appendChild(h);
+  shown().forEach(s => { const row = document.createElement("div"); row.className = "row";
+    const k = document.createElement("i"); k.style.background = `var(--series-${s.slot})`; row.appendChild(k);
+    const within = s.solved.filter(p => p.t <= t);
+    const v = document.createElement("strong"); v.appendChild(txt(String(within.length))); row.appendChild(v);
+    row.appendChild(txt(` ${s.label}`));
+    if (within.length) { const c = document.createElement("span"); c.className = "muted";
+      c.appendChild(txt(` slowest ${within[within.length - 1].case}`)); row.appendChild(c); }
+    tip.appendChild(row); });
+  tip.style.display = "block";
+  const cx = (x(t) / W) * r.width, left = cx + 16 + 260 > r.width ? cx - 16 - tip.offsetWidth : cx + 16;
+  tip.style.left = left + "px"; tip.style.top = "16px";
+}
+svg.addEventListener("pointermove", show);
+svg.addEventListener("pointerleave", () => { tip.style.display = "none"; cross.setAttribute("visibility", "hidden"); });
+
+const wrongs = DATA.systems.filter(s => s.wrong).map(s => `${s.label} gave ${s.wrong} wrong answers, not counted as solved`);
+document.getElementById("foot").appendChild(txt(
+  [`Data: ${DATA.source}, commit ${DATA.commit}, ${DATA.generated}.`].concat(wrongs).join(" ")));
+
+const table = document.createElement("table");
+const head = table.insertRow(); ["system", "solved", "wrong", "median", "slowest"].forEach(h => {
+  const th = document.createElement("th"); th.appendChild(txt(h)); head.appendChild(th); });
+DATA.systems.forEach(s => { const r = table.insertRow(); const ts = s.solved.map(p => p.t);
+  [s.label, `${ts.length} / ${DATA.total}`, String(s.wrong), ts.length ? fmt(ts[Math.floor(ts.length / 2)]) : "—",
+   ts.length ? fmt(ts[ts.length - 1]) : "—"].forEach(v => r.insertCell().appendChild(txt(v))); });
+document.getElementById("table").appendChild(table);
+const detail = document.createElement("table");
+const dh = detail.insertRow(); ["instance"].concat(DATA.systems.map(s => s.label)).forEach(h => {
+  const th = document.createElement("th"); th.appendChild(txt(h)); dh.appendChild(th); });
+DATA.cases.forEach(c => { const r = detail.insertRow(); r.insertCell().appendChild(txt(c.case));
+  DATA.systems.forEach(s => r.insertCell().appendChild(txt(c[s.key] ?? "—"))); });
+document.getElementById("table").appendChild(detail);
+</script></body></html>

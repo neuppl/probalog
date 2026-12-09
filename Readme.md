@@ -98,6 +98,12 @@ The delta then, could track the difference for this fact as `f_0` **with** the n
 
 However, this turns out to be less performant than just using the accumulated `g_0 ∨ g_1` guard for future BDD operations, since we don't need to additionally compile to BDDs **only** the derived guard, particularly when the guards overlap.
 
+### Using the delta in semi-naive evaluation
+
+We match facts from the delta by trying each position of a rule's body as the one from which we choose from the restricted delta instead of the complete factset. 
+
+However, we also skip body positions where the delta is empty. For example, if we are matching `Edge (a, b)` against the delta, but our delta contains no `Edge` facts at all, we end up with a many wasted match attempts where all other clauses are matched. To avoid this, we pre-emptively check for body poisitions whose delta is empty, and skip trying these positions for the delta.
+
 ### Incremental fixpoint detection
 
 The delta doubles as the fixpoint test: nothing changed means nothing left to do. We record during unification which facts are newly derived, and, since they are canonical BDDs, comparing two guards is just pointer comparison to see if they changed _logically_.
@@ -108,7 +114,18 @@ Facts are indexed by predicate name before each round of matching, so that a cla
 
 Building on predicate indexing, facts are further indexed per predicate by the value at each argument position. When matching a clause, if any of its arguments is already known — either a literal constant, or a variable already bound by an earlier clause in the same rule body — that known value is used to look up only the facts that could possibly match at that position, instead of scanning every fact of the predicate.
 
-The index for facts is built iteratively on each round of evaluation, and new facts are added to the index from the previous round instead of re-building from scratch after each round. The index only 
+The index for facts is built iteratively on each round of evaluation, and new facts are added to the index from the previous round instead of re-building from scratch after each round.
+
+
+### Greedy join-order for unification
+
+When matching a rule's body to the factset, the naive approach is to match each clause of the body left to right, as written in the source program. However, the order of the clauses doesn't matter for correctness, so we actually re-order the clauses to make it cheaper to unify.
+
+This is done by computing a heuristic score/cost for each clause, based on the size of the clause (number of matching candidates from the index) and the number of unbound variables that remain in the clause. 
+
+The score is computed as #unbound-vars × 10⁹ + size. This makes it so we first choose the clause with fewest previously unbounded variables, and break ties using the size of the clause. 
+
+The next clause to try matching is always the one with the lowest computed cost. 
 
 ### Transient mutable hashes in sym-set iteration
 
@@ -129,7 +146,7 @@ Then, we prune out all initial facts with predicate names that are not in our se
 
 Relevance pruning removes irrelevant predicates, but even within the set of relevant predicates, we may not need to derive all facts with every argument to correctly answer the queries. 
 
-Let's say we have a query `? Path ("a", "c")`. We only want derivations for either `Path ("a", "c")` or any intermediary facts that could possibly contribute to them. We accomplish this by statically rewriting the program with added facts and different rules. The transformation is explained in detail in `magic-sets-readme.md`, with a full example tranformation. I found other datalog resources that explain the magic set tranformation to be very difficult to understand, and I hope I made it relatively simple in that file 
+Let's say we have a query `? Path ("a", "c")`. We only want derivations for either `Path ("a", "c")` or any intermediary facts that could possibly contribute to them. We accomplish this by statically rewriting the program with added facts and different rules. The transformation is explained in detail in `magic-sets-readme.md`, with a full example tranformation. I found other datalog resources that explain the magic set tranformation to be very difficult to understand, and I hope I made it relatively simple in that file. 
 
 ## Examples and #lang probalog
 

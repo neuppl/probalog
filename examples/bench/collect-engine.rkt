@@ -10,8 +10,8 @@
 (require racket/match racket/list racket/port racket/string racket/file racket/path json
          probalog/core
          (only-in probalog/lang/parser parse-probalog)
-         (only-in probalog/rsdd rsdd-nodes)
-         (file "../../reference.rkt"))
+         (only-in probalog/guards guard-size)
+         (file "../../test/reference.rkt"))
 
 (define here (let-values ([(dir _n _d) (split-path (syntax-source #'here))]) dir))
 
@@ -31,7 +31,10 @@
              #:result (values (reverse fs) (reverse rs) (reverse ss)))
             ([f (in-list forms)])
     (match f
-      [`(#%probalog-fact-entry ,a ,p) (values (cons (cons (eval a ns) (eval p ns)) fs) rs ss)]
+      ;; facts are ground, so they are read as data: an eval per fact is
+      ;; seconds on the larger programs
+      [`(#%probalog-fact-entry (fact ',name (list ,args ...)) ,p)
+       (values (cons (cons (fact name args) p) fs) rs ss)]
       [`(#%probalog-rule-entry ,r . ,_) (values fs (cons (eval r ns) rs) ss)]
       [`(#%probalog-query-entry ,a) (values fs rs (cons (list 'query (eval a ns)) ss))]
       [`(#%probalog-observe-entry ,a ,neg) (values fs rs (cons (list 'observe (eval a ns) (not neg)) ss))]
@@ -114,7 +117,7 @@
                 'tuples (for/sum ([(k g) r]) 1)
                 'goal_bdd_nodes
                 (with-handlers ([exn:fail? (lambda (e) 'null)])
-                  (for/list ([g (in-list goals)]) (rsdd-nodes (set-member? r g))))
+                  (for/list ([g (in-list goals)]) (guard-size (set-member? r g))))
                 'answers (replay r stmts))))))
   (define result (sync/timeout timeout-s ch (thread-dead-evt-of cust)))
   (custodian-shutdown-all cust)
@@ -130,13 +133,17 @@
 (define (median xs) (list-ref (sort xs <) (quotient (length xs) 2)))
 
 ;; Up to three runs, fewer when one is slow; the reported run is the median.
+;; Slow counts the whole attempt, queries and node counts included, which
+;; on a large goal take longer than the run itself.
 (define (measure facts rules stmts kw)
+  (define t0 (current-inexact-monotonic-milliseconds))
   (define first (run-once facts rules stmts kw))
+  (define attempt-ms (- (current-inexact-monotonic-milliseconds) t0))
   (cond
     [(not (equal? (hash-ref first 'status) "ok")) first]
     [else
      (define runs
-       (if (> (hash-ref first 'ms) 2000)
+       (if (> attempt-ms 2000)
            (list first)
            (cons first (for/list ([_ 2]) (run-once facts rules stmts kw)))))
      (define ok (filter (lambda (r) (equal? (hash-ref r 'status) "ok")) runs))
@@ -149,7 +156,8 @@
   (case mode
     [("full") '()]
     [("relevance") (list (cons '#:goals g) (cons '#:magic? #f))]
-    [("magic") (list (cons '#:goals g) (cons '#:magic? #t))]))
+    [("magic") (list (cons '#:goals g) (cons '#:magic? #t))]
+    [("saturate") (list (cons '#:goals g) (cons '#:ground-first? #f) (cons '#:magic? #t))]))
 
 (define (engine path)
   (define-values (facts rules stmts) (load-program path))

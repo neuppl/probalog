@@ -15,7 +15,7 @@
 (require ffi/unsafe
          ffi/unsafe/define
          racket/match
-         data/gvector)
+         "engine/gvector.rkt")
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; FFI prelude
@@ -207,48 +207,87 @@
 ;; measures, and the weight map must hold its elements rather than
 ;; reals.
 ;;
-;; A node's value is memoised in its scratch cell, as a pair holding the
-;; results for both polarities -- a negated pointer denotes the same node
-;; read the other way round, so the two share a cell. `cache` is a box of
-;; the cells allocated, since immobile cells are not garbage collected;
-;; `free-weight-cache` releases them.
+;; The count is over every variable in `weights`, smoothed: a variable
+;; the diagram skips contributes the sum of its two weights. A label is
+;; also its position in the order, so the variables an edge skips are
+;; the labels strictly between its ends, and the terminals sit at
+;; position n. Every variable is unconditional here (no path condition),
+;; so no smoothing needs a guard. Where every variable's weights sum to
+;; one, smoothing is the identity and is skipped.
 ;;
-;; SHARP EDGE: nothing invalidates the memo, so a result is only valid
-;; while `weights` is unchanged. That holds for probalog, where
-;; conditioning conjoins evidence rather than reweighting.
+;; A node's value is memoised in its scratch cell for both polarities --
+;; a negated pointer denotes the same node read the other way round --
+;; keyed by the semiring and the number of variables, since smoothed
+;; values depend on both. `cache` is a box of the cells allocated, since
+;; immobile cells are not garbage collected; `free-weight-cache` releases
+;; them.
 ;;
-;; The memo is not keyed by semiring either, so counting one diagram
-;; under two of them returns the first one's answers for every shared
-;; node. Use a fresh builder per semiring, or clear the scratch cells
-;; in between.
+;; SHARP EDGE: the memo assumes existing weights never change, only that
+;; variables are added. That holds for probalog, where conditioning
+;; conjoins evidence rather than reweighting.
 (define (wmc val weights cache [semi number-semiring])
   (match-define (semiring _ add mul) semi)
   (define zero (semiring-zero semi))
   (define one (semiring-one semi))
-  (let go ([val val])
+  (define n (gvector-count weights))
+  (define gap (smoothing-gaps weights n add mul one))
+  (define (position v) (if (or (rsdd-true? v) (rsdd-false? v)) n (rsdd-topvar v)))
+  (define (go val)
     (define neg? (rsdd-neg? val))
-    (define-values (self other)
-      (let* ([result (rsdd-scratch val #f)]
-             [result (and result (ptr-ref result _racket 0))])
-        (cond
-          [(not result) (values #f #f)]
-          [neg? (values (cdr result) (car result))]
-          [else (values (car result) (cdr result))])))
+    (define cell (rsdd-scratch val #f))
+    (define entry (and cell (ptr-ref cell _racket 0)))
+    (define valid? (and entry (eq? (vector-ref entry 0) semi) (= (vector-ref entry 1) n)))
+    (define self (and valid? (vector-ref entry (if neg? 3 2))))
     (cond
       [self self]
       [(rsdd-true? val) (if neg? zero one)]
       [(rsdd-false? val) (if neg? one zero)]
       [else
-       (define w (gvector-ref weights (rsdd-topvar val)))
+       (define x (rsdd-topvar val))
+       (define w (gvector-ref weights x))
+       (define (branch weight child)
+         (mul weight (mul (gap (add1 x) (position child)) (go child))))
        (define result
-         (add (mul (car w) (go (rsdd-low val)))
-              (mul (cdr w) (go (rsdd-high val)))))
-       (define scratch
-         (malloc-immobile-cell
-          (if neg? (cons other result) (cons result other))))
-       (set-box! cache (cons scratch (unbox cache)))
-       (rsdd-set-scratch! val scratch)
-       result])))
+         (add (branch (car w) (rsdd-low val))
+              (branch (cdr w) (rsdd-high val))))
+       (define other (and valid? (vector-ref entry (if neg? 2 3))))
+       (define new (if neg? (vector semi n other result) (vector semi n result other)))
+       (cond
+         [cell (ptr-set! cell _racket new)]
+         [else
+          (define scratch (malloc-immobile-cell new))
+          (set-box! cache (cons scratch (unbox cache)))
+          (rsdd-set-scratch! val scratch)])
+       result]))
+  (mul (gap 0 (position val)) (go val)))
+
+;; (gap a b): the product of every variable's weight sum over labels a to
+;; b - 1, or one for all of them where every sum is one. A segment tree,
+;; since a semiring need not have division.
+(define (smoothing-gaps weights n add mul one)
+  (define sums
+    (for/vector #:length n ([i (in-range n)])
+      (define w (gvector-ref weights i))
+      (add (car w) (cdr w))))
+  (define (unit? s) (or (equal? s one) (and (number? s) (number? one) (= s one))))
+  (cond
+    [(for/and ([s (in-vector sums)]) (unit? s)) (lambda _ one)]
+    [else
+     (define size (let loop ([k 1]) (if (>= k n) k (loop (* 2 k)))))
+     (define tree (make-vector (* 2 size) one))
+     (for ([s (in-vector sums)] [i (in-naturals)]) (vector-set! tree (+ size i) s))
+     (for ([i (in-range (sub1 size) 0 -1)])
+       (vector-set! tree i (mul (vector-ref tree (* 2 i)) (vector-ref tree (add1 (* 2 i))))))
+     (lambda (a b)
+       (let loop ([l (+ a size)] [r (+ b size)] [acc one])
+         (cond
+           [(>= l r) acc]
+           [else
+            (define acc1 (if (odd? l) (mul acc (vector-ref tree l)) acc))
+            (define acc2 (if (odd? r) (mul acc1 (vector-ref tree (sub1 r))) acc1))
+            (loop (quotient (if (odd? l) (add1 l) l) 2)
+                  (quotient (if (odd? r) (sub1 r) r) 2)
+                  acc2)])))]))
 
 (define (free-weight-cache cache)
   (for ([ptr (in-list (unbox cache))])

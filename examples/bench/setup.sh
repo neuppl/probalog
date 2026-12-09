@@ -171,7 +171,7 @@ fi
 # Built from a pinned revision with a Rust toolchain inside the root when
 # the machine has none; its tree-decomposition solver needs a C++
 # compiler, which on Linux is the environment's.
-TDD_REV=79b36987f54afd6552db1f589fb325e477b1ab2c
+TDD_REV=d7a9f0d3a221db0fc15b56785967bb33e2561750
 TDD="$ROOT/tddlog"
 TDD_BIN="$TDD/bin/tddlog"
 if [ "$(cat "$TDD/.rev" 2>/dev/null)" != "$TDD_REV" ]; then

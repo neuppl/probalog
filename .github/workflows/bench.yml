@@ -93,11 +93,12 @@ jobs:
         run: python3 examples/bench/report.py data.json
 
       # Drawn even when the report fails, from whatever data.json holds.
-      - name: Cactus plot
+      - name: Cactus plot and relative speeds
         if: always()
         run: |
           [ -f data.json ] || exit 0
           python3 examples/bench/cactus.py data.json -o examples/bench/plots/cactus.html
+          python3 examples/bench/speedups.py data.json -o examples/bench/plots/speedups.html
 
       - name: Upload data
         if: always()
@@ -107,12 +108,13 @@ jobs:
           path: |
             data.json
             examples/bench/plots/cactus.html
+            examples/bench/plots/speedups.html
           if-no-files-found: ignore
 
       # Committed even when the report fails, so the file always reflects
       # the latest run. [skip ci] keeps the commit from starting another
       # run; rebasing onto the branch tip lets it land after a newer push.
-      - name: Commit data.json and the cactus plot
+      - name: Commit data.json and the plots
         if: >-
           !cancelled()
           && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
@@ -121,7 +123,9 @@ jobs:
           git config user.name  'github-actions[bot]'
           git config user.email 'github-actions[bot]@users.noreply.github.com'
           git add data.json
-          if [ -f examples/bench/plots/cactus.html ]; then git add examples/bench/plots/cactus.html; fi
+          for f in examples/bench/plots/cactus.html examples/bench/plots/speedups.html; do
+            if [ -f "$f" ]; then git add "$f"; fi
+          done
           if git diff --cached --quiet; then exit 0; fi
           git commit -m "Update data.json for ${GITHUB_SHA::12} [skip ci]"
           for attempt in 1 2 3; do

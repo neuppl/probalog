@@ -31,14 +31,17 @@
   (for* ([fp base-fact-probs] [start (fact-args (car fp))])
     (unless (hash-has-key? idx start)
       (visit! start)
-      (let loop ([queue (list start)])
-        (unless (null? queue)
-          (define fresh
-            (for/fold ([acc '()]) ([(nb _) (in-hash (hash-ref adj (car queue)))])
-              (cond
-                [(hash-has-key? idx nb) acc]
-                [else (visit! nb) (cons nb acc)])))
-          (loop (append (cdr queue) (reverse fresh)))))))
+      ;; a queue as a front list and a reversed back list
+      (let loop ([front (list start)] [back '()])
+        (cond
+          [(pair? front)
+           (define new-back
+             (for/fold ([acc back]) ([(nb _) (in-hash (hash-ref adj (car front)))])
+               (cond
+                 [(hash-has-key? idx nb) acc]
+                 [else (visit! nb) (cons nb acc)])))
+           (loop (cdr front) new-back)]
+          [(pair? back) (loop (reverse back) '())]))))
   ;; a fact sits at its earliest-visited argument; nullary facts, which
   ;; share a constant with nothing, keep their declared order in front
   (define (rank fp)

@@ -18,7 +18,7 @@
 
 (provide reference-answers engine-answers check-file)
 
-(require racket/match racket/list racket/string racket/port
+(require racket/fasl racket/match racket/list racket/string racket/port
          racket/file racket/system racket/vector
          "../lang/parser.rkt")
 
@@ -42,7 +42,7 @@
     (call-with-input-file path
       (lambda (in)
         (read-line in)                    ; the #lang line
-        (map syntax->datum (parse-probalog in path)))))
+        (table->entries (map syntax->datum (parse-probalog in path))))))
   (for/fold ([events '()] [rules '()] [stmts '()]
              #:result (values (reverse events) (reverse rules) (reverse stmts)))
             ([f (in-list forms)])
@@ -263,3 +263,12 @@
     (for/fold ([ok #t]) ([f (in-list files)])
       (and (check-file f #:max-facts max-facts) ok)))
   (exit (if all-ok 0 1)))
+
+;; The parser gathers a module's facts into one table; one entry per fact.
+(define (table->entries forms)
+  (apply append
+         (for/list ([f (in-list forms)])
+           (if (and (pair? f) (eq? (car f) '#%probalog-fact-table))
+               (for/list ([r (in-vector (fasl->s-exp (cadr f)))])
+                 `(#%probalog-fact-entry (fact ',(car r) (list ,@(cddr r))) ,(cadr r)))
+               (list f)))))

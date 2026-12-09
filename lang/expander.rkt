@@ -1,11 +1,13 @@
 #lang racket/base
 (require (for-syntax racket/base racket/path)
+         racket/fasl
          probalog/core)
 
 (provide (except-out (all-from-out racket/base) #%module-begin)
          (rename-out [probalog-module-begin #%module-begin])
          (all-from-out probalog/core)
          #%probalog-fact-entry
+         #%probalog-fact-table
          #%probalog-rule-entry
          #%probalog-query-entry
          #%probalog-observe-entry
@@ -41,11 +43,13 @@
       (define stmt-forms
         (filter (lambda (f) (memq (head-of f) '(#%probalog-query-entry #%probalog-observe-entry)))
                 forms))
+      (define table #f)   ; the parser's facts, in fasl form
       (define-values (fact-forms rule-forms scaffolds)
         (for/fold ([facts '()] [rules '()] [scaffolds '()])
                   ([f (in-list forms)])
           (case (head-of f)
             [(#%probalog-fact-entry) (values (cons (fact-row f) facts) rules scaffolds)]
+            [(#%probalog-fact-table) (set! table (cadr (syntax-e f))) (values facts rules scaffolds)]
             [(#%probalog-rule-entry)
              (syntax-case f ()
                [(_ rule-expr scaffold-expr)
@@ -80,6 +84,7 @@
         (for/list ([f (in-list stmt-forms)])
           (syntax-case f () [(_ e . _) #'e])))
       (with-syntax ([goals (if (null? goal-forms) #'#f #`(list #,@goal-forms))]
+                    [table (or table #'#"")]
                     [fact-rows (list->vector (reverse fact-forms))]
                      [(rule-e ...)  (reverse rule-forms)]
                      [(scaffold-e ...) (reverse scaffolds)]
@@ -88,7 +93,7 @@
         #'(#%plain-module-begin
            scaffold-e ...
            (define probalog-result
-             (run-datalog (rows->facts 'fact-rows) (list rule-e ...) #:goals goals))
+             (run-datalog (append (table->facts table) (rows->facts 'fact-rows)) (list rule-e ...) #:goals goals))
            (provide probalog-result)
            stmt-e ...)))]))
 
@@ -103,6 +108,9 @@
 (define-for-syntax (head-of f)
   (define l (syntax-e f))
   (and (pair? l) (identifier? (car l)) (syntax-e (car l))))
+
+(define (table->facts bs)
+  (if (zero? (bytes-length bs)) '() (rows->facts (fasl->s-exp bs))))
 
 (define (rows->facts rows)
   (for/list ([r (in-vector rows)])
@@ -152,6 +160,9 @@
 ;; saturated once, when the module is run, and every query is answered
 ;; against that fixed result.
 (define-syntax (#%probalog-fact-entry stx)
+  (raise-syntax-error #f "facts can only be declared in a module body" stx))
+
+(define-syntax (#%probalog-fact-table stx)
   (raise-syntax-error #f "facts can only be declared in a module body" stx))
 
 (define-syntax (#%probalog-rule-entry stx)

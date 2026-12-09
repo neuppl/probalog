@@ -1,5 +1,5 @@
 #lang racket/base
-(require "lexer.rkt")
+(require racket/fasl "lexer.rkt")
 (provide parse-probalog)
 
 ;; Parses the entire port and returns a list of syntax objects, each
@@ -27,19 +27,100 @@
 ;; `scaffold?` is false when reading a single statement at the
 ;; interactions prompt, where there is no file for Check Syntax to
 ;; annotate and the trailing scaffold form would just be noise.
+;;
+;; In a module (`scaffold?`), facts are not emitted one form each: they
+;; are gathered, in order, into a single leading
+;;   (#%probalog-fact-table bytes)
+;; where `bytes` is the vector #((Name prob arg ...) ...) in fasl form:
+;; one atom for the expander and the compiler, however many facts. A fact
+;; on one line in the plain shape `Name(constant, ...) :: p.` is read by
+;; a regexp, without tokens or syntax objects; any other statement is
+;; tokenized and parsed on its own.
 (define (parse-probalog port [src #f] #:scaffold? [scaffold? #t])
-  (define toks (tokenize port src))
+  (port-count-lines! port)
   (define st (pstate (make-hash) (box '())))
-  (let loop ([toks toks] [acc '()])
+  (let loop ([acc '()] [rows '()])
+    (skip-blank! port)
     (cond
-      [(eq? (token-type (car toks)) 'eof)
-       (define forms (reverse acc))
-       (if scaffold?
-           (append forms (list (predicate-scaffold st)))
-           forms)]
+      [(and scaffold? (fast-fact! port src st)) => (lambda (row) (loop acc (cons row rows)))]
       [else
-       (let-values ([(form rest) (parse-statement toks st)])
-         (loop rest (cons form acc)))])))
+       (define toks (statement-tokens port src))
+       (cond
+         [(eq? (token-type (car toks)) 'eof)
+          (define forms (reverse acc))
+          (define table
+            (if (null? rows)
+                '()
+                (list (datum->syntax #f `(#%probalog-fact-table ,(s-exp->fasl (list->vector (reverse rows)))) #f))))
+          (if scaffold?
+              (append table forms (list (predicate-scaffold st)))
+              forms)]
+         [else
+          (define-values (form _) (parse-statement toks st))
+          (define row (and scaffold? (fact-entry->row form)))
+          (if row
+              (loop acc (cons row rows))
+              (loop (cons form acc) rows))])])))
+
+;; The next statement's tokens: through its closing period, or to the
+;; end of the input, followed by an eof token. A period right after '::'
+;; does not close the statement, so that `:: .5.` still reaches the
+;; parser's leading-zero message.
+(define (statement-tokens port src)
+  (let loop ([acc '()])
+    (define tok (next-token port src))
+    (case (token-type tok)
+      [(white-space comment) (loop acc)]
+      [(error) (probalog-read-error (token-srcloc tok) "~a" (token-value tok))]
+      [(eof) (reverse (cons tok acc))]
+      [(period)
+       (if (and (pair? acc) (eq? (token-type (car acc)) 'coloncolon))
+           (loop (cons tok acc))
+           (reverse (list* (token 'eof #f (token-srcloc tok)) tok acc)))]
+      [else (loop (cons tok acc))])))
+
+(define (skip-blank! port)
+  (let loop ()
+    (define c (peek-char port))
+    (cond
+      [(eof-object? c) (void)]
+      [(char-whitespace? c) (read-char port) (loop)]
+      [(char=? c #\%)
+       (let skip () (define d (read-char port)) (unless (or (eof-object? d) (char=? d #\newline)) (skip)))
+       (loop)])))
+
+;; (Name prob arg ...) for a fact form from parse-statement, else #f.
+(define (fact-entry->row form)
+  (define d (syntax->datum form))
+  (and (eq? (car d) '#%probalog-fact-entry)
+       (list* (cadr (cadr (cadr d))) (caddr d) (cdr (caddr (cadr d))))))
+
+;; A ground fact on one line: name, arguments, optional probability. The
+;; probability is matched atomically, so `:: 0.5` with no closing period
+;; cannot match as `:: 0.` and is left to the parser to report.
+(define fast-fact-rx
+  #px#"^([A-Z][A-Za-z0-9_]*)[ \t]*\\([ \t]*((?:\"[^\"\n]*\"|-?[0-9]+(?:\\.[0-9]+)?)(?:[ \t]*,[ \t]*(?:\"[^\"\n]*\"|-?[0-9]+(?:\\.[0-9]+)?))*)?[ \t]*\\)[ \t]*(?:::[ \t]*((?>[0-9]+(?:\\.[0-9]+)?))[ \t]*)?\\.")
+(define arg-rx #px#"\"([^\"\n]*)\"|(-?[0-9]+(?:\\.[0-9]+)?)")
+
+;; Reads the next statement as a row if it is such a fact, leaving the
+;; port untouched (and returning #f) otherwise, or where its probability
+;; is out of range, so the parser reports that.
+(define (fast-fact! port src st)
+  (define m (regexp-match-peek fast-fact-rx port))
+  (define p (and m (if (cadddr m) (string->number (bytes->string/utf-8 (cadddr m))) 1)))
+  (and m (<= 0 p 1)
+       (let ()
+         (define-values (line col pos) (port-next-location port))
+         (define name (bytes->string/utf-8 (cadr m)))
+         (define name-tok (token 'ident name (srcloc src line col pos (string-length name))))
+         (define args
+           (if (caddr m)
+               (for/list ([a (in-list (regexp-match* arg-rx (caddr m) #:match-select cdr))])
+                 (if (car a) (bytes->string/utf-8 (car a)) (string->number (bytes->string/utf-8 (cadr a)))))
+               '()))
+         (read-bytes (bytes-length (car m)) port)
+         (check-arity! st name-tok args #:definition? #t)
+         (list* (string->symbol name) p args))))
 
 ;; Parser state threaded through the whole file, since both of the
 ;; things it tracks are file-wide rather than per-statement:

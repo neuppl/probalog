@@ -7,7 +7,7 @@
 ;;   racket collect-engine.rkt mode MODE FILE    saturation in one mode
 ;;   racket collect-engine.rkt reference FILE ...  ground-truth check
 
-(require racket/match racket/list racket/port racket/string racket/file racket/path json
+(require racket/fasl racket/match racket/list racket/port racket/string racket/file racket/path json
          probalog/core
          (only-in probalog/lang/parser parse-probalog)
          (only-in probalog/guards guard-size)
@@ -26,7 +26,7 @@
 (define (load-program path)
   (define forms
     (call-with-input-file path
-      (lambda (in) (read-line in) (map syntax->datum (parse-probalog in path)))))
+      (lambda (in) (read-line in) (table->entries (map syntax->datum (parse-probalog in path))))))
   (for/fold ([fs '()] [rs '()] [ss '()]
              #:result (values (reverse fs) (reverse rs) (reverse ss)))
             ([f (in-list forms)])
@@ -215,3 +215,12 @@
      (write-json (for/list ([f (in-list files)]) (engine (path->complete-path f))))]
     [(list "reference" files ...)
      (write-json (for/list ([f (in-list files)]) (reference (path->complete-path f))))]))
+
+;; The parser gathers a module's facts into one table; one entry per fact.
+(define (table->entries forms)
+  (apply append
+         (for/list ([f (in-list forms)])
+           (if (and (pair? f) (eq? (car f) '#%probalog-fact-table))
+               (for/list ([r (in-vector (fasl->s-exp (cadr f)))])
+                 `(#%probalog-fact-entry (fact ',(car r) (list ,@(cddr r))) ,(cadr r)))
+               (list f)))))

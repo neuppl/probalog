@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>probalog benchmarks</title>
+<style>
+:root {
+  color-scheme: light;
+  --surface-1: #fcfcfb; --surface-2: #f0efec; --grid: #e4e3df;
+  --text-primary: #0b0b0b; --text-secondary: #52514e;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --surface-1: #1a1a19; --surface-2: #262624; --grid: #33332f;
+    --text-primary: #f0efec; --text-secondary: #c3c2b7;
+  }
+}
+html, body { margin: 0; height: 100%; }
+body { display: flex; flex-direction: column; background: var(--surface-1); color: var(--text-primary);
+  font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
+header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 12px 24px;
+  border-bottom: 1px solid var(--grid); }
+h1 { font-size: 16px; font-weight: 600; margin: 0; }
+nav { display: flex; gap: 4px; }
+nav a { color: var(--text-secondary); text-decoration: none; border: 1px solid var(--grid);
+  border-radius: 6px; padding: 3px 10px; }
+nav a[aria-current="page"] { background: var(--surface-2); color: var(--text-primary); }
+#meta { color: var(--text-secondary); font-size: 13px; margin-left: auto; }
+#meta a { color: inherit; }
+iframe { flex: 1; width: 100%; border: 0; }
+</style>
+</head>
+<body>
+<header>
+  <h1>probalog benchmarks</h1>
+  <nav>
+    <a href="#cactus" data-page="cactus.html">Cactus plot</a>
+    <a href="#speedups" data-page="speedups.html">Relative speed</a>
+  </nav>
+  <span id="meta"></span>
+</header>
+<iframe id="plot" title="plot"></iframe>
+<script>
+const frame = document.getElementById("plot");
+const links = [...document.querySelectorAll("nav a")];
+function show() {
+  const cur = links.find(a => a.hash === location.hash) || links[0];
+  for (const a of links) a === cur ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current");
+  frame.src = cur.dataset.page;
+}
+addEventListener("hashchange", show);
+show();
+fetch("data.json").then(r => r.json()).then(d => {
+  const m = d.meta || {}, c = m.commit || "";
+  const when = (m.finished_at || m.generated_at || "").slice(0, 16).replace("T", " ");
+  const repo = "https://github.com/neuppl/probalog/commit/";
+  document.getElementById("meta").innerHTML =
+    (c ? `commit <a href="${repo}${c}">${c.slice(0, 7)}</a>` : "") + (when ? ` · ${when} UTC` : "");
+}).catch(() => {});
+</script>
+</body>
+</html>

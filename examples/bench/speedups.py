@@ -13,7 +13,7 @@ import argparse
 import json
 import os
 
-from cactus import ROOT, SYSTEMS, solved
+from cactus import DASHED, ROOT, SLOT, SYSTEMS, solved
 
 PAGE = r"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
@@ -52,7 +52,10 @@ h2 { font-size: 14px; font-weight: 600; margin: 24px 0 4px; }
   background: none; border: 1px solid var(--grid); border-radius: 6px; padding: 3px 8px; cursor: pointer; }
 .pick button[aria-pressed="true"] { background: var(--surface-2); color: var(--text-primary); }
 .pick button[aria-pressed="false"] i { opacity: .35; }
-.pick i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; }
+.pick i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; box-sizing: border-box; }
+.pick i.hollow { background: none !important; border: 2px solid var(--c); }
+.dot.hollow { fill-opacity: 0; stroke-width: 1.5; stroke-opacity: .7; }
+.dot.hollow:hover, .dot.hollow.on { fill-opacity: 1; stroke-opacity: 1; }
 select { font: inherit; color: var(--text-primary); background: var(--surface-1); border: 1px solid var(--grid);
   border-radius: 6px; padding: 3px 6px; }
 .seg button { font: inherit; color: var(--text-secondary); background: none; border: 1px solid var(--grid);
@@ -145,7 +148,7 @@ if (q.get("floor")) floor = +q.get("floor") || 0;
 const pick = document.getElementById("pick");
 sys.forEach(s => {
   const b = h("button", {type: "button", "aria-pressed": "true", title: s.desc});
-  const i = h("i"); i.style.background = col(s);
+  const i = h("i", {class: s.hollow ? "hollow" : ""}); i.style.background = col(s); i.style.setProperty("--c", col(s));
   b.append(i, s.label);
   b.onclick = () => { picked.has(s.key) ? picked.delete(s.key) : picked.add(s.key); render(); };
   s.btn = b; pick.append(b);
@@ -210,7 +213,7 @@ function render() {
     const r = chart.getBoundingClientRect();
     tip.replaceChildren(
       h("div", {}, [h("strong", {}, [x.c])]),
-      h("div", {class: "row"}, [h("i", {style: `background:${col(s)}`}), `${s.label}: ${fmtT(s.times[x.c])}`]),
+      h("div", {class: "row"}, [h("i", {style: s.hollow ? `border:2px solid ${col(s)};box-sizing:border-box` : `background:${col(s)}`}), `${s.label}: ${fmtT(s.times[x.c])}`]),
       h("div", {class: "row"}, [h("i", {style: `background:${col(bs)}`}), `${bs.label}: ${fmtT(bs.times[x.c])}`]),
       h("div", {class: "muted"}, [s === bs ? "the baseline" : fmtR(x.r) + (floor ? ` (floor ${floor}s)` : "")]));
     tip.style.display = "block";
@@ -223,8 +226,9 @@ function render() {
     name.textContent = row.s.label;
     if (i) el("line", {x1: M.l, x2: W - M.r, y1: y - RH / 2, y2: y - RH / 2, stroke: "var(--grid)"}, svg);
     if (row.s !== bs) row.rs.forEach(x => {
-      const d = el("circle", {class: "dot", cx: X(x.r), cy: y + (hash(x.c) - 0.5) * (RH - 20), r: 4,
-        fill: col(row.s), tabindex: -1}, svg);
+      const d = el("circle", {class: row.s.hollow ? "dot hollow" : "dot", cx: X(x.r),
+        cy: y + (hash(x.c) - 0.5) * (RH - 20), r: 4, fill: col(row.s), stroke: row.s.hollow ? col(row.s) : "none",
+        tabindex: -1}, svg);
       d.addEventListener("mousemove", ev => showTip(ev, row.s, x));
       d.addEventListener("mouseleave", () => { tip.style.display = "none"; });
     });
@@ -282,7 +286,7 @@ def main():
         data = json.load(f)
     out, _, _ = solved(data)
     ran = {r["system"] for r in data["runs"]}
-    systems = [{"key": k, "label": l, "desc": desc, "slot": i + 1,
+    systems = [{"key": k, "label": l, "desc": desc, "slot": SLOT.get(k, i + 1), "hollow": k in DASHED,
                 "times": {p["case"]: p["t"] for p in out[k]}}
                for i, (k, l, desc) in enumerate(SYSTEMS) if k in ran]
     suite = {}

@@ -13,16 +13,15 @@
          wmc free-weight-cache)
 
 (require ffi/unsafe
-         ffi/unsafe/define
+         "ffi-lazy.rkt"
          racket/match
          "engine/gvector.rkt")
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; FFI prelude
 
-(define rsdd-ffi-lib (ffi-lib "librsdd"))
-
-(define-ffi-definer define-rsdd rsdd-ffi-lib)
+(define rsdd-lib (memo-lib (lambda () (ffi-lib "librsdd"))))
+(define-lazy-definer define-rsdd rsdd-lib)
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; The builder

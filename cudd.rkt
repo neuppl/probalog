@@ -9,7 +9,7 @@
          cudd-same? cudd-reorderings cudd-size cudd-autodyn! cudd-key
          cudd-time-limit! cudd-no-time-limit! (struct-out exn:cudd-timeout))
 
-(require ffi/unsafe ffi/unsafe/define racket/runtime-path racket/math)
+(require ffi/unsafe "ffi-lazy.rkt" racket/runtime-path racket/math)
 
 (define lib-path
   (let ([dir (or (getenv "CUDD_LIB_DIR")
@@ -17,9 +17,9 @@
                              "cudd-install" "lib"))])
     (build-path dir "libcudd")))
 ;; Loaded only if present: probalog falls back to rsdd without it.
-(define lib (ffi-lib lib-path #:fail (lambda () #f)))
-(define (cudd-available?) (and lib #t))
-(define-ffi-definer define-cudd lib #:default-make-fail make-not-available)
+(define lib (memo-lib (lambda () (ffi-lib lib-path #:fail (lambda () #f)))))
+(define (cudd-available?) (and (lib) #t))
+(define-lazy-definer define-cudd lib)
 
 (define _manager _pointer)
 (define _node _pointer)
@@ -27,9 +27,9 @@
 ;; The probability walk in C (cudd-wmc/), built with cc against this CUDD;
 ;; without it guards.rkt walks the diagram from Racket.
 (define-runtime-path wmc-path "cudd-wmc/libprobalog_cudd_wmc")
-(define wmc-lib (and lib (ffi-lib wmc-path #:fail (lambda () #f))))
-(define (cudd-wmc-available?) (and wmc-lib #t))
-(define-ffi-definer define-wmc wmc-lib #:default-make-fail make-not-available)
+(define wmc-lib (memo-lib (lambda () (and (lib) (ffi-lib wmc-path #:fail (lambda () #f))))))
+(define (cudd-wmc-available?) (and (wmc-lib) #t))
+(define-lazy-definer define-wmc wmc-lib)
 (define-wmc probalog_cudd_start (_fun _manager -> _void))
 (define-wmc probalog_cudd_weight (_fun _double -> _void))
 (define-wmc probalog_cudd_prob (_fun _manager _node -> _double))

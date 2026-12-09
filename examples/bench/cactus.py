@@ -32,7 +32,15 @@ SYSTEMS = [
     ("engine-rounds", "probalog engine, rounds",
      "The engine before ground-first: guards rebuilt round after round until none changes. "
      "Timed in-process."),
+    ("probalog-aytdd", "probalog, Aytdd",
+     "probalog end to end with PROBALOG_BACKEND=aytdd: the Lean-verified Aytdd BDDs in place of CUDD."),
+    ("engine-aytdd", "probalog engine, Aytdd",
+     "probalog's engine timed in-process, with the Aytdd backend."),
 ]
+# A variant takes its base system's colour and is drawn dashed (hollow on the
+# speed page), so the palette's fixed order never runs past its hues.
+SLOT = {"probalog-aytdd": 1, "engine-aytdd": 6}
+DASHED = {"engine-rounds", "probalog-aytdd", "engine-aytdd"}
 REFERENCES = ["probalog", "problog", "pita"]
 
 
@@ -98,6 +106,7 @@ h1 { font-size: 18px; font-weight: 600; margin: 0 0 4px; }
 .legend button:hover, .legend button:focus-visible { background: var(--surface-2); outline: none; }
 .legend button[aria-pressed="false"] { opacity: .45; text-decoration: line-through; }
 .legend i { display: inline-block; width: 16px; height: 2px; border-radius: 1px; }
+i.dash { background: repeating-linear-gradient(90deg, var(--c) 0 5px, transparent 5px 8px) !important; }
 .legend .desc { display: none; position: absolute; left: 0; top: calc(100% + 4px); z-index: 2; width: 280px;
   text-align: left; text-decoration: none; background: var(--surface-2); color: var(--text-primary);
   border-radius: 6px; padding: 8px 10px; font-size: 12px; box-shadow: 0 2px 8px rgba(0,0,0,.15); }
@@ -166,6 +175,7 @@ DATA.systems.forEach(s => { const b = document.createElement("button"); b.type =
   b.dataset.key = s.key; b.setAttribute("aria-pressed", "true");
   b.setAttribute("aria-label", `${s.label}, ${s.solved.length} solved: ${s.desc} Click to hide or show.`);
   const k = document.createElement("i"); k.style.background = `var(--series-${s.slot})`;
+  k.style.setProperty("--c", `var(--series-${s.slot})`); if (s.dashed) k.className = "dash";
   const d = document.createElement("span"); d.className = "desc"; d.setAttribute("aria-hidden", "true");
   d.appendChild(txt(s.desc));
   b.append(k, txt(`${s.label} (${s.solved.length})`), d);
@@ -226,7 +236,7 @@ function render() {
     s.solved.forEach((p, k) => pts.push(`${x(at(p.t))},${y(k)}`, `${x(at(p.t))},${y(k + 1)}`));
     pts.push(`${x(tmax)},${y(n)}`);
     el("polyline", {points: pts.join(" "), fill: "none", stroke: `var(--series-${s.slot})`, "stroke-width": 2,
-      "stroke-dasharray": s.key === "engine-rounds" ? "6 4" : "none", "stroke-linejoin": "round", "stroke-linecap": "round"}, series);
+      "stroke-dasharray": s.dashed ? "6 4" : "none", "stroke-linejoin": "round", "stroke-linecap": "round"}, series);
     const hitline = el("polyline", {points: pts.join(" "), fill: "none", stroke: "transparent", "stroke-width": 12,
       class: "hitline", "pointer-events": "stroke"}, series);
     hitline.addEventListener("click", () => toggle(s.key));
@@ -258,7 +268,8 @@ function show(evt) {
   tip.replaceChildren();
   const h = document.createElement("div"); h.className = "muted"; h.appendChild(txt(`solved within ${fmt(t)}`)); tip.appendChild(h);
   shown().forEach(s => { const row = document.createElement("div"); row.className = "row";
-    const k = document.createElement("i"); k.style.background = `var(--series-${s.slot})`; row.appendChild(k);
+    const k = document.createElement("i"); k.style.background = `var(--series-${s.slot})`;
+    k.style.setProperty("--c", `var(--series-${s.slot})`); if (s.dashed) k.className = "dash"; row.appendChild(k);
     const within = s.solved.filter(p => at(p.t) <= t);
     const v = document.createElement("strong"); v.appendChild(txt(String(within.length))); row.appendChild(v);
     row.appendChild(txt(` ${s.label}`));
@@ -308,7 +319,8 @@ def main():
     # systems with no runs are left out; each keeps its colour slot
     ran = {r["system"] for r in data["runs"]}
     payload = {
-        "systems": [{"key": k, "label": l, "desc": desc, "slot": i + 1, "solved": out[k], "wrong": wrong[k]}
+        "systems": [{"key": k, "label": l, "desc": desc, "slot": SLOT.get(k, i + 1), "dashed": k in DASHED,
+                     "solved": out[k], "wrong": wrong[k]}
                     for i, (k, l, desc) in enumerate(SYSTEMS) if k in ran],
         "total": total,
         "suites": len({r["suite"] for r in data["runs"]} - {"startup"}),

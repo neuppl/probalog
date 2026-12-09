@@ -12,15 +12,15 @@
 (provide aytdd-available? aytdd-manager aytdd-var aytdd-and aytdd-or
          aytdd-node-count aytdd-labeling aytdd-amc aytdd-allocated)
 
-(require ffi/unsafe ffi/unsafe/define)
+(require ffi/unsafe "ffi-lazy.rkt")
 
 (define lib-path
   (build-path (or (getenv "AYTDD_LIB_DIR")
                   (build-path (find-system-path 'home-dir) ".cache" "probalog-bench" "aytdd" "lib"))
               "libaytdd"))
-(define lib (ffi-lib lib-path #:fail (lambda () #f)))
-(define (aytdd-available?) (and lib #t))
-(define-ffi-definer define-aytdd lib #:default-make-fail make-not-available)
+(define lib (memo-lib (lambda () (ffi-lib lib-path #:fail (lambda () #f)))))
+(define (aytdd-available?) (and (lib) #t))
+(define-lazy-definer define-aytdd lib)
 
 ;; aytdd_bcdd_config: initial table sizes (0 takes the package's default)
 ;; and the stored decisions per cache slot at which a table grows (0 never).

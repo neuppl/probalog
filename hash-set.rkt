@@ -4,8 +4,7 @@
 
 (require racket/pretty
          (for-syntax racket/base)
-         "guards.rkt"
-         (prefix-in rkt: racket/set))
+         "guards.rkt")
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Guarded hashes
@@ -53,14 +52,8 @@
     (hash-set acc key (guard-or (pc acc key) g))))
 
 (define (my-hash-intersect ht . hts)
-  (define shared-keys (for/fold ([keys (rkt:list->set (hash-keys ht))])
-                                ([h (in-list hts)])
-                        (rkt:set-intersect keys (rkt:list->set (hash-keys h)))))
-  (for*/fold ([acc (for/hash ([key shared-keys])
-                     (values key (guard-true)))])
-             ([key shared-keys]
-              [h (in-list (cons ht hts))])
-    (put acc key (guard-and (pc acc key) (pc h key)))))
+  (for/fold ([acc (hash)]) ([(key g) (in-hash ht)])
+    (put acc key (for/fold ([g g]) ([h (in-list hts)]) (guard-and g (pc h key))))))
 
 (define (my-hash-keys-subset? ht1 ht2)
   (for/fold ([acc (guard-true)]) ([(key g) (in-hash ht1)])

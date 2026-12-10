@@ -120,7 +120,7 @@ def main():
                 differ.append(f"{suite} {list(size)} ({a['answer']:.6g} vs {b['answer']:.6g})")
         rows.append([system, ref, agree, len(differ), "; ".join(differ[:6])])
         if differ:
-            note("error", f"{system} vs {ref}", f"{len(differ)} disagreements: {'; '.join(differ[:6])}")
+            note("error" if gating else "warning", f"{system} vs {ref}", f"{len(differ)} disagreements: {'; '.join(differ[:6])}")
             gate |= gating
     summary.append("### agreement\n\n" + table(
         ["system", "against", "agree", "disagree", "cases"], rows))

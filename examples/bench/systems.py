@@ -338,7 +338,9 @@ class Souffle(System):
         tuples = {}
         for r in qrels:
             with open(os.path.join(out_dir, f"{r}.csv")) as fh:
-                tuples[r] = {tuple(row) for row in csv.reader(fh, delimiter="\t") if row}
+                # a true nullary relation is written as the line "()"
+                tuples[r] = {() if row == ["()"] else tuple(row)
+                             for row in csv.reader(fh, delimiter="\t") if row}
         answer = sum(1.0 if query_tuple(q) in tuples[lower(q[0])] else 0.0 for q in queries(m))
         return status, t, answer, {}
 

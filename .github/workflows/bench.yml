@@ -128,8 +128,11 @@ jobs:
           done
           if git diff --cached --quiet; then exit 0; fi
           git commit -m "Update data.json for ${GITHUB_SHA::12} [skip ci]"
+          # On a conflict (another run's data.json landed first) this run's
+          # files win: -X theirs, in a rebase, keeps the commit being replayed.
           for attempt in 1 2 3; do
-            git pull --rebase origin "$GITHUB_REF_NAME" && git push origin "HEAD:$GITHUB_REF_NAME" && exit 0
+            git pull --rebase -X theirs origin "$GITHUB_REF_NAME" && git push origin "HEAD:$GITHUB_REF_NAME" && exit 0
+            git rebase --abort 2>/dev/null || true
             sleep 5
           done
           exit 1

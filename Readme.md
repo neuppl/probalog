@@ -22,37 +22,9 @@ After all facts (along with their probabilities) have been derived, you can quer
 
 Probalog is implemented using [rsdd](https://github.com/neuppl/rsdd) ffi bindings used in the [Roulette](https://github.com/neuppl/roulette) probabilistic programming language.
 
-An ideal datastructure to represent the factset in this setting is a symbolic set. However, Rosette (the symbolic evaluation engine Roulette uses) doesn't have support for symbolic hashes/sets. So, we created our own simple implementation in `hash-set.rkt` that works by associating each set element with a **guard**: the condition under which that element is present. Elements themselves are concrete since the facts in probalog are themselved concrete, so it is only membership in the factset that is uncertain.
+An ideal datastructure to represent the factset in this setting is a symbolic set. However, Rosette (the symbolic evaluation engine Roulette uses) doesn't have support for symbolic hashes/sets. So, we created our own simple implementation in `hash-set.rkt` that works by associating each set element with a **guard**: the condition under which that element is present. Elements themselves are concrete since the facts in probalog are themselves concrete, so it is only membership in the factset that is uncertain.
 
-Originally, the guards were represented as Rosette terms (formulas), but for the following reasons, it has been changed to BDDs (Binary Decision Diagrams), from the idea of [Tp compilation](https://www.sciencedirect.com/science/article/pii/S0888613X16300949):
-
-1. Fixpoint detection becomes pointer equality over BDDs. Checking equality of guards is constant time with BDDs, whereas with Rosette terms, fixpoint detection was the dominant cost of running a probalog program.
-
-2. Querying is fast. Since the BDDs are already compiled, querying for probability only requires WMC (weighted model counting), as opposed to compiling the bdd on-demand for every query.
-
-3. Canonical representation of guards. There are programs that repeatedly disjoin redundant formulas onto guards, which can make the guards very large, making the program very slow. BDDs collapse redundant disjunctions to a canonical form, keeping guards small.
-
-### How sym-sets work
-
-```
-(define x (guard-var 1/2))
-(set-add (set 1 2) 3 x)
-```
-
-produces
-
-```
-(sym-set
-  1
-  2
-  [#<cpointer> 3])
-```
-
-where `1` and `2` are present in every world and `3` is present under the guard `x`. Elements present everywhere print bare; the rest print as `[guard element]` pairs. The guard prints as a pointer because it is not a Racket value — see below.
-
-The utility comes from standard set operations being re-implemented to work with sym-sets. For example, set-union computes the union of 2 sym-sets by using the disjunction of the guards of overlapping keys in both sets: unioning `(sym-set [x 1])` with `(sym-set [y 1])` gives a set whose guard for `1` is `x || y` — element `1` is present whenever either set said it was present.
-
-Fixpoint detection then uses the semantic equality of these sym-sets: two sets are equal when every element's guard in one is _logically equivalent_ to its guard in the other, not merely syntactically identical.
+The guard formulas in the factsets are represented as BDDs (Binary Decision Diagrams), from the idea of [Tp compilation](https://www.sciencedirect.com/science/article/pii/S0888613X16300949), allowing us to efficiently perform boolean operations on them and query them for probability using Weighted Model Counting (wmc).
 
 ### Variable ordering
 
